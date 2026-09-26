@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Branch Sales Entry</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1a1d21;--mu:#667;--bd:#dde1e6;--ac:#1d4ed8;--ok:#15803d;--er:#b91c1c}
+@media(prefers-color-scheme:dark){:root{--bg:#14171a;--card:#1e2226;--tx:#e8eaed;--mu:#9aa3ad;--bd:#333a41;--ac:#60a5fa;--ok:#4ade80;--er:#f87171}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+main{max-width:980px;margin:0 auto;padding:16px}.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:16px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 10px}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--mu);margin-bottom:3px}
+input,select,button{width:100%;padding:9px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);color:var(--tx);font:inherit}
+button{background:var(--ac);color:#fff;border:0;cursor:pointer;width:auto;padding:9px 16px}button.g{background:none;color:var(--ac);border:1px solid var(--bd)}
+button.on{outline:2px solid var(--ac)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--bd)}
+th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{overflow-x:auto}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:16px}
+.kpi div{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px}.kpi b{display:block;font-size:22px;margin-top:4px}
+.ok{color:var(--ok)}.er{color:var(--er)}[hidden]{display:none!important}
+@media print{.noprint{display:none!important}}
+</style></head><body><main>
+
+<section id="login" class="card" hidden style="max-width:360px;margin:60px auto">
+  <h1>Branch Sales — Login</h1><br>
+  <label>Username (branch name)</label><input id="uname" autocapitalize="off" autocorrect="off" placeholder="e.g. karachi"><br><br>
+  <label>Password</label><input id="pw" type="password"><br><br>
+  <button id="loginBtn">Login</button> <span id="loginErr" class="er"></span>
+</section>
+
+<section id="app" hidden>
+  <div class="bar noprint"><h1 id="who"></h1>
+    <div style="display:flex;gap:8px"><button class="g" id="tabE">Entry</button><button class="g" id="tabR">Reports</button><button class="g" id="tabS">Salesmen</button><button class="g" id="tabW">WhatsApp</button><button class="g" id="logout">Logout</button></div>
+  </div>
+
+  <div id="entry">
+    <div class="card"><h2>New entry</h2>
+      <div class="grid">
+        <div><label>Date (today)</label><input id="date" readonly></div>
+        <div><label>Branch</label><select id="branch"></select></div>
+        <div><label>Department</label><select id="dept"><option value="optics">Optics</option><option value="hearing">Hearing Aid (HA)</option><option value="ug">Undergarments (UG)</option></select></div>
+        <div><label id="jobLbl">Job number</label><input id="job"></div>
+        <div><label>Salesman</label><select id="sm"></select></div>
+        <div><label>Customer name</label><input id="cname"></div>
+        <div><label>Customer WhatsApp #</label><input id="cphone" placeholder="03xx-xxxxxxx"></div>
+        <div><label>Total amount</label><input id="total" type="number" min="0" step="any"></div>
+        <div><label>Adv amount</label><input id="adv" type="number" min="0" step="any"></div>
+        <div><label>Bal amount</label><input id="bal" type="number" min="0" step="any"></div>
+        <div><label>Cash</label><input id="cash" type="number" min="0" step="any" class="p"></div>
+        <div><label>Card</label><input id="card" type="number" min="0" step="any" class="p"></div>
+        <div><label>E/P</label><input id="ep" type="number" min="0" step="any" class="p"></div>
+        <div><label>A/C</label><input id="ac" type="number" min="0" step="any" class="p"></div>
+      </div><br>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button id="save">Save entry</button><span id="chk"></span><span id="msg"></span></div>
+      <div id="waAfter" hidden style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="g" id="waGreetBtn" target="_blank">📩 Send greeting to customer</button>
+        <button class="g" id="waDeliverBtn" target="_blank">📩 Send delivery message</button>
+      </div>
+    </div>
+    <div class="card"><h2>Today's entries</h2><div class="wrap" id="list"></div></div>
+  </div>
+
+  <div id="report" hidden>
+    <div class="card noprint"><h2>Reports</h2>
+      <div class="grid"><div><label>From</label><input id="from" type="date"></div><div><label>To</label><input id="to" type="date"></div>
+      <div><label>Branch</label><select id="rbranch"></select></div></div><br>
+      <button id="run">Generate</button> <button class="g" id="outb">Outstanding balances</button> <button class="g" id="csvb">Export CSV</button> <button class="g" onclick="window.print()">Print</button>
+    </div>
+    <div id="out"></div>
+  </div>
+  <div id="sal" hidden><div class="card"><h2>Salesmen</h2>
+    <div class="grid"><div><label>Branch</label><select id="sbranch"></select></div><div><label>New salesman name</label><input id="sname"></div></div><br>
+    <button id="sadd">Add salesman</button> <span id="smsg" class="er"></span><br><br><div class="wrap" id="slist"></div></div>
+  </div>
+
+  <div id="wa" hidden>
+    <div class="card"><h2>Send today's branch summary</h2>
+      <p id="noBoss" class="er" hidden>Boss WhatsApp number is not set yet — an admin needs to set it below.</p>
+      <button id="waDaySummary">Send my branch summary to boss</button>
+    </div>
+    <div id="waAdmin" hidden>
+      <div class="card"><h2>Boss WhatsApp number</h2>
+        <div class="grid"><div><label>Number (with country code, e.g. 923001234567)</label><input id="bossPhone"></div></div><br>
+        <button id="saveBoss">Save</button> <span id="bossMsg"></span>
+      </div>
+      <div class="card"><h2>All-branch summaries to boss</h2>
+        <div class="grid"><div><label>Date</label><input id="wdate" type="date"></div></div><br>
+        <button id="waLoadAll">Load branch totals</button> <button class="g" id="waSendAll">Send all branches combined (1 message)</button><br><br>
+        <div class="wrap" id="waList"></div>
+        <p style="color:var(--mu);font-size:13px;margin-top:10px">Each row's "Send" button opens WhatsApp with that branch's summary — you click Send there, then come back for the next branch. Fully unattended/scheduled sending needs a WhatsApp Business API connection (Meta or a provider like Twilio) with a backend, which this browser app cannot do on its own — see note below the setup steps.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+const SUPABASE_URL='https://elpneossqncuuweysbty.supabase.co', SUPABASE_KEY='sb_publishable_p46yQ50H_5NQ5rmQwBl_yQ_iWLAlqIs''; // anon key is safe: data is protected by RLS
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id), DEPT={optics:'Optics',hearing:'Hearing Aid',ug:'Undergarments'};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const n=v=>Number(v)||0, fmt=v=>n(v).toLocaleString('en-PK',{maximumFractionDigits:2});
+const today=()=>new Date().toLocaleDateString('en-CA');
+let me, canEnter, bossPhone='';
+
+const show=id=>{$('login').hidden=id!=='login';$('app').hidden=id!=='app'};
+const tab=t=>{$('entry').hidden=t!=='E';$('report').hidden=t!=='R';$('sal').hidden=t!=='S';$('wa').hidden=t!=='W';['E','R','S','W'].forEach(x=>$('tab'+x).classList.toggle('on',t===x))};
+
+// ---- WhatsApp helpers (click-to-chat; opens WhatsApp with the message pre-filled) ----
+function waNum(p){p=(p||'').replace(/[^\d+]/g,'');if(p.startsWith('+'))p=p.slice(1);
+  if(p.startsWith('0'))p='92'+p.slice(1);else if(p.length===10)p='92'+p;return p}
+function waLink(phone,text){return `https://wa.me/${waNum(phone)}?text=${encodeURIComponent(text)}`}
+function branchName(){return $('branch').options[$('branch').selectedIndex]?.text||''}
+async function dayMsg(pBranch,fromD,toD,label){
+  const{data,error}=await db.rpc('sales_report',{p_from:fromD,p_to:toD,p_branch:pBranch});
+  if(error||!data)return null;
+  const byD=group(data,r=>DEPT[r.department]);
+  const pay=sum(byD,'cash')+sum(byD,'card')+sum(byD,'ep')+sum(byD,'ac');
+  const jobs=sum(byD,'jobs');
+  let t=`*${label}* — ${fromD===toD?fromD:fromD+' to '+toD}\n`;
+  byD.forEach(d=>t+=`${d.k}: Rs ${fmt(d.received)}\n`);
+  t+=`--------------------\nCash: Rs ${fmt(sum(byD,'cash'))}\nCard: Rs ${fmt(sum(byD,'card'))}\nE/P: Rs ${fmt(sum(byD,'ep'))}\nA/C: Rs ${fmt(sum(byD,'ac'))}\n--------------------\n*TOTAL: Rs ${fmt(pay)}* (${jobs} jobs)`;
+  return t;
+}
+
+(async()=>{const{data:{session}}=await db.auth.getSession();session?start(session.user):show('login')})();
+$('loginBtn').onclick=async()=>{
+  $('loginErr').textContent='';
+  const uname=$('uname').value.trim();
+  if(!uname||!$('pw').value)return $('loginErr').textContent='Enter your username and password.';
+  const{data:email,error:e1}=await db.rpc('email_for_username',{p_username:uname});
+  if(e1||!email)return $('loginErr').textContent='Invalid username or password.';
+  const{data,error}=await db.auth.signInWithPassword({email,password:$('pw').value});
+  if(error)return $('loginErr').textContent='Invalid username or password.';
+  start(data.user)
+};
+$('pw').onkeydown=$('uname').onkeydown=e=>{if(e.key==='Enter')$('loginBtn').click()};
+$('logout').onclick=async()=>{await db.auth.signOut();location.reload()};
+$('tabE').onclick=()=>tab('E');$('tabR').onclick=()=>tab('R');$('tabS').onclick=()=>{tab('S');loadSalList()};
+$('tabW').onclick=()=>{tab('W');$('noBoss').hidden=!!bossPhone};
+
+async function start(user){
+  const{data:p}=await db.from('profiles').select('role,branch_id,full_name').eq('id',user.id).single();
+  if(!p){alert('No profile set up for this user. Please contact the admin.');return db.auth.signOut()}
+  me=p;canEnter=['branch','admin'].includes(p.role);
+  const br=(await db.from('branches').select('id,name').order('id')).data||[];
+  const own=p.role==='branch'?br.filter(b=>b.id===p.branch_id):br;
+  $('branch').innerHTML=own.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('rbranch').innerHTML=(own.length>1?'<option value="">All branches</option>':'')+own.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('who').textContent=`${p.full_name||user.email} (${p.role})`;
+  $('date').value=today();$('from').value=$('to').value=today();
+  $('tabE').hidden=$('tabS').hidden=$('tabW').hidden=!canEnter;$('sbranch').innerHTML=$('branch').innerHTML;
+  $('waAdmin').hidden=p.role!=='admin';
+  const{data:bp}=await db.from('settings').select('value').eq('key','boss_phone').single();
+  bossPhone=bp?.value||'';$('bossPhone').value=bossPhone;
+  $('wdate').value=today();
+  show('app');tab(canEnter?'E':'R');
+  if(canEnter){loadSalesmen();loadList()}
+}
+
+async function loadSalesmen(){
+  const{data}=await db.from('salesmen').select('id,name').eq('branch_id',$('branch').value).eq('is_active',true).order('name');
+  $('sm').innerHTML=(data||[]).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')||'<option value="">(no salesmen — ask admin)</option>';
+}
+$('branch').onchange=()=>{loadSalesmen();loadList()};
+$('dept').onchange=()=>$('jobLbl').textContent=$('dept').value==='ug'?'Book number':'Job number';
+
+function check(){const r=n($('adv').value)+n($('bal').value),p=[...document.querySelectorAll('.p')].reduce((a,e)=>a+n(e.value),0);
+  $('chk').innerHTML=`Received (Adv+Bal): <b>${fmt(r)}</b> · Payments: <b>${fmt(p)}</b> `+(r===p&&r>0?'<span class="ok">✔ matches</span>':'<span class="er">✖ must match</span>')}
+['adv','bal','cash','card','ep','ac'].forEach(i=>$(i).oninput=check);check();
+
+$('save').onclick=async()=>{
+  const v=i=>n($(i).value),r=v('adv')+v('bal'),p=v('cash')+v('card')+v('ep')+v('ac');
+  if(!$('job').value.trim()||!$('sm').value)return $('msg').textContent='Job/book number and salesman are required.';
+  if(r<=0||r!==p)return $('msg').textContent='Adv+Bal must equal Cash+Card+E/P+A/C.';
+  if(r>v('total'))return $('msg').textContent='Adv+Bal cannot exceed total amount.';
+  const cname=$('cname').value.trim(),cphone=$('cphone').value.trim(),job=$('job').value.trim(),wasBal=v('bal')>0;
+  const{error}=await db.from('sales').insert({branch_id:+$('branch').value,entry_date:today(),department:$('dept').value,job_no:job,
+    salesman_id:+$('sm').value,customer_name:cname||null,customer_phone:cphone||null,
+    total_amount:v('total'),adv_amount:v('adv'),bal_amount:v('bal'),cash:v('cash'),card:v('card'),ep:v('ep'),ac:v('ac')});
+  $('msg').className=error?'er':'ok';$('msg').textContent=error?error.message:'Saved ✔';
+  if(!error){
+    if(cphone){
+      const bname=branchName();
+      const greet=`Hello ${cname||'Customer'}, thank you for choosing ${bname}! Your ${DEPT[$('dept').value]} order (${job}) has been booked. We'll notify you when it's ready. 🙏`;
+      const deliver=`Hello ${cname||'Customer'}, your ${DEPT[$('dept').value]} order (${job}) at ${bname} is ready/delivered. Thank you for your business! 🙏`;
+      $('waGreetBtn').onclick=()=>window.open(waLink(cphone,greet),'_blank');
+      $('waDeliverBtn').onclick=()=>window.open(waLink(cphone,deliver),'_blank');
+      $('waDeliverBtn').style.display=wasBal?'':'none';
+      $('waAfter').hidden=false;
+    } else $('waAfter').hidden=true;
+    ['job','cname','cphone','total','adv','bal','cash','card','ep','ac'].forEach(i=>$(i).value='');check();loadList();
+  }
+};
+
+async function loadList(){
+  const{data}=await db.from('sales').select('id,department,job_no,total_amount,received,cash,card,ep,ac,salesmen(name)')
+    .eq('branch_id',$('branch').value).eq('entry_date',today()).order('id',{ascending:false}).limit(200);
+  $('list').innerHTML=`<table><tr><th>Job/Book</th><th>Dept</th><th>Salesman</th><th>Total</th><th>Received</th><th>Cash</th><th>Card</th><th>E/P</th><th>A/C</th></tr>`+
+    (data||[]).map(r=>`<tr><td>${esc(r.job_no)}</td><td>${DEPT[r.department]}</td><td>${esc(r.salesmen?.name||'')}</td><td>${fmt(r.total_amount)}</td><td>${fmt(r.received)}</td><td>${fmt(r.cash)}</td><td>${fmt(r.card)}</td><td>${fmt(r.ep)}</td><td>${fmt(r.ac)}</td></tr>`).join('')+'</table>';
+}
+
+const group=(rows,key)=>{const m=new Map;rows.forEach(r=>{const k=key(r),o=m.get(k)||{k,jobs:0,cash:0,card:0,ep:0,ac:0,received:0};
+  o.jobs+=n(r.jobs);['cash','card','ep','ac','received'].forEach(f=>o[f]+=n(r[f]));m.set(k,o)});return[...m.values()]};
+const sum=(a,f)=>a.reduce((s,o)=>s+o[f],0);
+const table=(title,g)=>`<div class="card"><h2>${title}</h2><div class="wrap"><table><tr><th>Name</th><th>Entries</th><th>Cash</th><th>Card</th><th>E/P</th><th>A/C</th><th>Total</th></tr>`+
+  g.map(o=>`<tr><td>${esc(o.k)}</td><td>${o.jobs}</td><td>${fmt(o.cash)}</td><td>${fmt(o.card)}</td><td>${fmt(o.ep)}</td><td>${fmt(o.ac)}</td><td>${fmt(o.received)}</td></tr>`).join('')+
+  `<tr class="t"><td>GRAND TOTAL</td><td>${sum(g,'jobs')}</td><td>${fmt(sum(g,'cash'))}</td><td>${fmt(sum(g,'card'))}</td><td>${fmt(sum(g,'ep'))}</td><td>${fmt(sum(g,'ac'))}</td><td>${fmt(sum(g,'received'))}</td></tr></table></div></div>`;
+
+$('run').onclick=async()=>{
+  const{data,error}=await db.rpc('sales_report',{p_from:$('from').value,p_to:$('to').value,p_branch:$('rbranch').value||null});
+  if(error)return $('out').innerHTML=`<p class="er">${esc(error.message)}</p>`;
+  const rows=data||[];last=['sales_report',rows.map(r=>({branch:r.branch,department:DEPT[r.department],salesman:r.salesman,entries:r.jobs,cash:r.cash,card:r.card,ep:r.ep,ac:r.ac,total:r.received}))];const byD=group(rows,r=>DEPT[r.department]),bySm=group(rows,r=>r.branch+' · '+r.salesman),byB=group(rows,r=>r.branch);
+  const pay=sum(byD,'cash')+sum(byD,'card')+sum(byD,'ep')+sum(byD,'ac'),dep=sum(byD,'received'),smn=sum(bySm,'received');
+  const ok=Math.abs(pay-dep)<0.005&&Math.abs(dep-smn)<0.005;
+  $('out').innerHTML=`<div class="kpi"><div>Grand total (Cash+Card+E/P+A/C)<b>${fmt(pay)}</b></div><div>Grand total (Optics+HA+UG)<b>${fmt(dep)}</b></div><div>Grand total (Sum of salesmen)<b>${fmt(smn)}</b></div></div>`+
+   `<p class="${ok?'ok':'er'}">${ok?'✔ All three grand totals match':'✖ Grand totals do not match — check entries'}</p>`+
+   table('By department',byD)+table('By salesman',bySm)+(byB.length>1?table('By branch',byB):'');
+};
+
+let last=null;
+const csv=(name,rows)=>{if(!rows||!rows.length)return alert('Nothing to export.');
+  const h=Object.keys(rows[0]),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const t='\ufeff'+[h.map(q).join(','),...rows.map(r=>h.map(k=>q(r[k])).join(','))].join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=`${name}_${today()}.csv`;a.click()};
+$('csvb').onclick=()=>last?csv(...last):alert('Generate a report first.');
+
+$('outb').onclick=async()=>{
+  const{data,error}=await db.rpc('job_balances',{p_branch:$('rbranch').value||null});
+  if(error)return $('out').innerHTML=`<p class="er">${esc(error.message)} (has schema_v3.sql been run?)</p>`;
+  const rows=data||[],pend=rows.filter(r=>n(r.due)>0),over=rows.filter(r=>n(r.due)<0);
+  last=['outstanding',rows.map(r=>({branch:r.branch,department:DEPT[r.department],job_no:r.job_no,total:r.total,collected:r.collected,due:r.due,last_entry:r.last_date}))];
+  $('out').innerHTML=`<div class="kpi"><div>Jobs with balance due<b>${pend.length}</b></div><div>Total outstanding<b>${fmt(pend.reduce((s,r)=>s+n(r.due),0))}</b></div><div>Over-collected jobs<b class="${over.length?'er':''}">${over.length}</b></div></div>`+
+   `<div class="card"><h2>Outstanding balances (all dates)</h2><div class="wrap"><table><tr><th>Branch</th><th>Dept</th><th>Job/Book</th><th>Total</th><th>Collected</th><th>Due</th><th>Last entry</th></tr>`+
+   rows.map(r=>`<tr class="${n(r.due)<0?'er':''}"><td>${esc(r.branch)}</td><td>${DEPT[r.department]}</td><td>${esc(r.job_no)}</td><td>${fmt(r.total)}</td><td>${fmt(r.collected)}</td><td>${fmt(r.due)}${n(r.due)<0?' ⚠ over':''}</td><td>${r.last_date}</td></tr>`).join('')+`</table></div></div>`;
+};
+
+async function loadSalList(){
+  const{data}=await db.from('salesmen').select('id,name,is_active').eq('branch_id',$('sbranch').value).order('name');
+  $('slist').innerHTML='<table><tr><th>Name</th><th>Status</th><th></th></tr>'+(data||[]).map(s=>`<tr><td>${esc(s.name)}</td><td>${s.is_active?'Active':'Inactive'}</td><td><button class="g" onclick="toggleSm(${s.id},${!s.is_active})">${s.is_active?'Deactivate':'Activate'}</button></td></tr>`).join('')+'</table>';
+}
+$('sbranch').onchange=loadSalList;
+$('sadd').onclick=async()=>{const name=$('sname').value.trim();if(!name)return;
+  const{error}=await db.from('salesmen').insert({branch_id:+$('sbranch').value,name});
+  $('smsg').textContent=error?error.message:'';if(!error){$('sname').value='';loadSalList();loadSalesmen()}};
+async function toggleSm(id,on){await db.from('salesmen').update({is_active:on}).eq('id',id);loadSalList();loadSalesmen()}
+
+$('waDaySummary').onclick=async()=>{
+  if(!bossPhone)return $('noBoss').hidden=false;
+  const bId=+($('branch').value||$('rbranch').value);
+  const msg=await dayMsg(bId,today(),today(),branchName()||'Branch');
+  if(!msg)return alert('Could not build summary.');
+  window.open(waLink(bossPhone,msg),'_blank');
+};
+
+$('saveBoss').onclick=async()=>{
+  const{error}=await db.from('settings').update({value:$('bossPhone').value.trim()}).eq('key','boss_phone');
+  bossPhone=$('bossPhone').value.trim();$('bossMsg').className=error?'er':'ok';$('bossMsg').textContent=error?error.message:'Saved ✔';
+  $('noBoss').hidden=!!bossPhone;
+};
+
+let allBranchMsgs=[];
+$('waLoadAll').onclick=async()=>{
+  const d=$('wdate').value||today();
+  const{data,error}=await db.rpc('sales_report',{p_from:d,p_to:d,p_branch:null});
+  if(error)return $('waList').innerHTML=`<p class="er">${esc(error.message)}</p>`;
+  const rows=data||[],byB=group(rows,r=>r.branch);
+  allBranchMsgs=byB.map(b=>({name:b.k,total:b.received,jobs:b.jobs,
+    msg:`*${b.k}* — ${d}\nCash: Rs ${fmt(b.cash)}\nCard: Rs ${fmt(b.card)}\nE/P: Rs ${fmt(b.ep)}\nA/C: Rs ${fmt(b.ac)}\n*TOTAL: Rs ${fmt(b.received)}* (${b.jobs} jobs)`}));
+  $('waList').innerHTML=allBranchMsgs.length?('<table><tr><th>Branch</th><th>Jobs</th><th>Total</th><th></th></tr>'+
+    allBranchMsgs.map((b,i)=>`<tr><td>${esc(b.name)}</td><td>${b.jobs}</td><td>${fmt(b.total)}</td><td><button class="g" onclick="sendOne(${i})">Send</button></td></tr>`).join('')+
+    `<tr class="t"><td>GRAND TOTAL</td><td>${sum(allBranchMsgs,'jobs')}</td><td>${fmt(sum(allBranchMsgs,'total'))}</td><td></td></tr></table>`)
+    :'<p>No entries for this date.</p>';
+};
+function sendOne(i){if(!bossPhone)return $('noBoss').hidden=false;window.open(waLink(bossPhone,allBranchMsgs[i].msg),'_blank')}
+
+$('waSendAll').onclick=()=>{
+  if(!bossPhone)return $('noBoss').hidden=false;
+  if(!allBranchMsgs.length)return alert('Click "Load branch totals" first.');
+  const d=$('wdate').value||today();
+  let t=`*All-Branch Summary* — ${d}\n\n`+allBranchMsgs.map(b=>`${b.name}: Rs ${fmt(b.total)} (${b.jobs} jobs)`).join('\n')+
+    `\n\n*GRAND TOTAL: Rs ${fmt(sum(allBranchMsgs,'total'))}*  (${sum(allBranchMsgs,'jobs')} jobs)`;
+  window.open(waLink(bossPhone,t),'_blank');
+};
+</script></main></body></html>
