@@ -25,7 +25,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
 
 <section id="login" class="card" hidden style="max-width:360px;margin:60px auto">
   <h1>Branch Sales — Login</h1><br>
-  <label>Email</label><input id="email" type="email"><br><br>
+  <label>Username (branch name)</label><input id="uname" autocapitalize="off" autocorrect="off" placeholder="e.g. karachi"><br><br>
   <label>Password</label><input id="pw" type="password"><br><br>
   <button id="loginBtn">Login</button> <span id="loginErr" class="er"></span>
 </section>
@@ -96,7 +96,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
 </section>
 
 <script>
-const SUPABASE_URL='https://elpneossqncuuweysbty.supabase.co', SUPABASE_KEY='sb_publishable_p46yQ50H_5NQ5rmQwBl_yQ_iWLAlqIs'; // anon key is safe: data is protected by RLS
+const SUPABASE_URL='https://elpneossqncuuweysbty.supabase.co', SUPABASE_KEY='sb_publishable_p46yQ50H_5NQ5rmQwBl_yQ_iWLAlqIs''; // anon key is safe: data is protected by RLS
 const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id), DEPT={optics:'Optics',hearing:'Hearing Aid',ug:'Undergarments'};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -125,8 +125,17 @@ async function dayMsg(pBranch,fromD,toD,label){
 }
 
 (async()=>{const{data:{session}}=await db.auth.getSession();session?start(session.user):show('login')})();
-$('loginBtn').onclick=async()=>{const{data,error}=await db.auth.signInWithPassword({email:$('email').value,password:$('pw').value});
-  if(error)return $('loginErr').textContent=error.message;start(data.user)};
+$('loginBtn').onclick=async()=>{
+  $('loginErr').textContent='';
+  const uname=$('uname').value.trim();
+  if(!uname||!$('pw').value)return $('loginErr').textContent='Enter your username and password.';
+  const{data:email,error:e1}=await db.rpc('email_for_username',{p_username:uname});
+  if(e1||!email)return $('loginErr').textContent='Invalid username or password.';
+  const{data,error}=await db.auth.signInWithPassword({email,password:$('pw').value});
+  if(error)return $('loginErr').textContent='Invalid username or password.';
+  start(data.user)
+};
+$('pw').onkeydown=$('uname').onkeydown=e=>{if(e.key==='Enter')$('loginBtn').click()};
 $('logout').onclick=async()=>{await db.auth.signOut();location.reload()};
 $('tabE').onclick=()=>tab('E');$('tabR').onclick=()=>tab('R');$('tabS').onclick=()=>{tab('S');loadSalList()};
 $('tabW').onclick=()=>{tab('W');$('noBoss').hidden=!!bossPhone};
