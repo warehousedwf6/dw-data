@@ -320,6 +320,21 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
 <script>
 const SUPABASE_URL='https://elpneossqncuuweysbty.supabase.co', SUPABASE_KEY='sb_publishable_p46yQ50H_5NQ5rmQwBl_yQ_iWLAlqIs'; // anon key is safe: data is protected by RLS
 const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+// ---- Same-browser lock: a second window may not open a different branch ----
+const lockChan=new BroadcastChannel('dw-branch-lock');
+lockChan.onmessage=e=>{
+  if(e.data?.type==='query'&&me?.branch_id)
+    lockChan.postMessage({type:'holding',branch:me.branch_id});
+};
+function otherWindowBranch(){
+  return new Promise(res=>{
+    let answered=false;
+    const h=e=>{if(e.data?.type==='holding'){answered=true;lockChan.removeEventListener('message',h);res(e.data.branch)}};
+    lockChan.addEventListener('message',h);
+    lockChan.postMessage({type:'query'});
+    setTimeout(()=>{lockChan.removeEventListener('message',h);if(!answered)res(null)},500);
+  });
+}
 const $=id=>document.getElementById(id), DEPT={optics:'Optics',hearing:'Hearing Aid',ug:'Undergarments'};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const n=v=>Number(v)||0, fmt=v=>n(v).toLocaleString('en-PK',{maximumFractionDigits:2});
@@ -447,8 +462,11 @@ async function start(user){
 
 $('pickGo').onclick=async()=>{
   const id=+$('pickSel').value;
+  const other=await otherWindowBranch();
+  if(other!==null&&other!==id)
+    return $('pickMsg').textContent='This login is open at another branch in another window. Close that window first.';
   const{error}=await db.rpc('select_branch',{p_branch:id});
-  if(error)return $('pickMsg').textContent=error.message;   // e.g. "Already logged in at another branch"
+  if(error)return $('pickMsg').textContent=error.message;
   me.branch_id=id;
   $('pick').hidden=true;
   await openApp();
@@ -468,7 +486,7 @@ async function openApp(){
   const list=isAdmin?me.branches:me.branches.filter(b=>b.id===me.branch_id);
   const opts=list.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   const allOpts=me.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
-  $('branch').innerHTML=opts;$('branch').value=me.branch_id;$('branch').disabled=!isAdmin;
+  $('branch').innerHTML=opts;$('branch').value=me.branch_id;$('branch').disabled=true;
   $('rbranch').innerHTML=(me.allowed.length>1?'<option value="">All branches</option>':'')+me.allowed.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   $('sbranch').innerHTML=$('stbranch').innerHTML=$('jeBranch').innerHTML=$('mBranch').innerHTML=opts;
   $('tgBranch').innerHTML=$('comBranch').innerHTML=$('comMoBranch').innerHTML=allOpts;
