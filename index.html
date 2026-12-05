@@ -36,9 +36,15 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
 
 <section id="login" class="card" hidden style="max-width:360px;margin:60px auto">
   <h1>Branch Sales — Login</h1><br>
-  <label>Username (branch name)</label><input id="uname" autocapitalize="off" autocorrect="off" placeholder="e.g. karachi"><br><br>
+  <label>Mobile number (or old username)</label><input id="uname" autocapitalize="off" autocorrect="off" placeholder="03001234567"><br><br>
   <label>Password</label><input id="pw" type="password"><br><br>
   <button id="loginBtn">Login</button> <span id="loginErr" class="er"></span>
+</section>
+
+<section id="pick" class="card" hidden style="max-width:360px;margin:60px auto">
+  <h1>Choose your branch</h1><br>
+  <label>Branch for this session</label><select id="pickSel"></select><br><br>
+  <button id="pickGo">Continue</button> <span id="pickMsg" class="er"></span>
 </section>
 
 <section id="app" hidden>
@@ -351,19 +357,28 @@ async function dayMsg(pBranch,fromD,toD,label){
 (async()=>{const{data:{session}}=await db.auth.getSession();session?start(session.user):show('login')})();
 $('loginBtn').onclick=async()=>{
   const er=$('loginErr');er.textContent='';
-  const uname=$('uname').value.trim();
-  if(!uname||!$('pw').value)return er.textContent='Enter your username and password.';
-  try{
-    const{data:email,error:e1}=await db.rpc('email_for_username',{p_username:uname});
-    if(e1)return er.textContent='Could not look up the username: '+e1.message;
-    if(!email)return er.textContent=`Username "${uname}" was not found (no user profile is linked to it).`;
-    const{data,error}=await db.auth.signInWithPassword({email,password:$('pw').value});
-    if(error)return er.textContent='Password not accepted: '+error.message;
-    start(data.user);
-  }catch(e){er.textContent='Could not reach the database: '+e.message}
+  const id=$('uname').value.trim(),pw=$('pw').value;
+  if(!id||!pw)return er.textContent='Enter your mobile number and password.';
+  const digits=id.replace(/\D/g,'');
+  let email;
+  if(/^03\d{9}$/.test(digits)){
+    email=digits+'@dwcard.invalid';
+  }else{
+    const{data,error}=await db.rpc('email_for_username',{p_username:id});
+    if(error)return er.textContent='Could not look up the username: '+error.message;
+    if(!data)return er.textContent=`Username "${id}" was not found.`;
+    email=data;
+  }
+  const{data,error}=await db.auth.signInWithPassword({email,password:pw});
+  if(error)return er.textContent='Login failed: '+error.message;
+  start(data.user);
 };
 $('pw').onkeydown=$('uname').onkeydown=e=>{if(e.key==='Enter')$('loginBtn').click()};
-$('logout').onclick=async()=>{await db.auth.signOut();location.reload()};
+$('logout').onclick=async()=>{
+  clearInterval(hb);
+  if(me?.user_id&&me.branch_id)await db.rpc('release_branch');
+  await db.auth.signOut();location.reload();
+};
 $('tabE').onclick=()=>{tab('E');loadSalesmen()};$('tabJ').onclick=()=>{tab('J');loadJeJobs();loadJeList()};$('tabR').onclick=()=>tab('R');$('tabS').onclick=()=>{tab('S');loadSalList()};
 $('tabT').onclick=()=>{tab('T');loadStaffList();loadAttendance();if(me?.role==='admin')loadTargets()};
 $('tabC').onclick=()=>{tab('C');loadComList()};
@@ -403,7 +418,95 @@ async function mSendRow(i,k){
   loadMsgOrders();
 }
 
+let myMods=new Set(),hb=null,bossContactId=null;
+const can=m=>me?.role==='admin'||myMods.has(m);
+
+async function loadBoss(){
+  if(me?.role!=='admin'){bossPhone='';return}
+  const{data:bp}=await db.from('boss_phones').select('contact_id,phone').limit(1).maybeSingle();
+  bossContactId=bp?.contact_id||null;bossPhone=bp?.phone||'';$('bossPhone').value=bossPhone;
+}
+
 async function start(user){
+  const{data:a}=await db.from('user_access').select('full_name,role,is_active').eq('user_id',user.id).maybeSingle();
+  if(!a)return startLegacy(user);                 // old profile login, until cutover
+  if(!a.is_active){alert('This login is disabled. Contact the admin.');return db.auth.signOut()}
+  const{data:mods}=await db.from('user_modules').select('module_code').eq('user_id',user.id);
+  myMods=new Set((mods||[]).map(x=>x.module_code));
+  const isAdmin=a.role==='admin';
+  const anyTab=isAdmin||['entry','job_entry','reports','sales','staff','commission','messages','inventory'].some(m=>myMods.has(m));
+  if(!anyTab){alert('No dw-data modules are assigned to this login. Contact the admin.');return db.auth.signOut()}
+  const{data:ub}=await db.from('user_branches').select('branch_id').eq('user_id',user.id);
+  const br=(await db.from('branches').select('id,name,code,tracks_expenses').eq('is_active',true).order('id')).data||[];
+  branchInfo={};br.forEach(b=>branchInfo[b.id]=b);
+  const allowed=a.role==='partial_admin'?br.filter(b=>(ub||[]).some(x=>x.branch_id===b.id)):br;
+  me={user_id:user.id,full_name:a.full_name,role_name:a.role,role:isAdmin?'admin':'branch',allowed,branches:br};
+  $('pickSel').innerHTML=allowed.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('login').hidden=true;$('app').hidden=true;$('pick').hidden=false;
+}
+
+$('pickGo').onclick=async()=>{
+  const id=+$('pickSel').value;
+  const{error}=await db.rpc('select_branch',{p_branch:id});
+  if(error)return $('pickMsg').textContent=error.message;   // e.g. "Already logged in at another branch"
+  me.branch_id=id;
+  $('pick').hidden=true;
+  await openApp();
+  startHeartbeat();
+};
+
+function startHeartbeat(){
+  clearInterval(hb);
+  hb=setInterval(async()=>{
+    const{error}=await db.rpc('select_branch',{p_branch:me.branch_id});
+    if(error){clearInterval(hb);alert('You were signed out: '+error.message);await db.auth.signOut();location.reload()}
+  },120000);
+}
+
+async function openApp(){
+  const isAdmin=me.role==='admin';
+  const list=isAdmin?me.branches:me.branches.filter(b=>b.id===me.branch_id);
+  const opts=list.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  const allOpts=me.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('branch').innerHTML=opts;$('branch').value=me.branch_id;$('branch').disabled=!isAdmin;
+  $('rbranch').innerHTML=(me.allowed.length>1?'<option value="">All branches</option>':'')+me.allowed.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('sbranch').innerHTML=$('stbranch').innerHTML=$('jeBranch').innerHTML=$('mBranch').innerHTML=opts;
+  $('tgBranch').innerHTML=$('comBranch').innerHTML=$('comMoBranch').innerHTML=allOpts;
+  $('fbrFields').innerHTML=DEPT_ORDER.map(d=>`<div><label>${DEPT[d]}</label><input id="fbr_${d}" type="number" step="any"></div>`).join('');
+  $('who').textContent=`${me.full_name} (${me.role_name})`;
+
+  canEnter=can('entry')||can('job_entry');
+  $('tabE').hidden=!can('entry');$('tabI').hidden=!can('entry');
+  $('tabJ').hidden=!can('job_entry');
+  $('tabR').hidden=!can('reports');
+  $('tabS').hidden=!can('sales');
+  $('tabT').hidden=!can('staff');
+  $('tabC').hidden=!can('commission');
+  $('tabM').hidden=!can('messages');
+  $('tabW').hidden=!isAdmin;                 // boss summary: admin only (default, see note)
+  $('tabV').hidden=!can('inventory');
+  $('targetsCard').hidden=!isAdmin;$('staffAdd').hidden=!isAdmin;$('allTargetsCard').hidden=!isAdmin;
+  $('waAdmin').hidden=!isAdmin;$('mBranchBox').hidden=!isAdmin;
+
+  $('date').value=today();$('date').max=today();$('from').value=$('to').value=today();
+  $('attDate').value=today();$('attDate').max=today();
+  $('incDate').value=today();$('incDate').max=today();
+  $('tgMonth').value=today().slice(0,7);$('atMonth').value=today().slice(0,7);
+  $('comDate').value=today();$('comDate').max=today();
+  $('jeDate').value=today();$('jeDate').max=today();
+  $('comMoMonth').value=today().slice(0,7);$('comCuMonth').value=today().slice(0,7);
+  {const d=new Date();d.setDate(d.getDate()-6);$('achFrom').value=d.toLocaleDateString('en-CA')}
+  $('achTo').value=today();$('achTo').max=today();
+  $('wdate').value=today();$('rmonth').value=today().slice(0,7);
+
+  await loadBoss();$('noBoss').hidden=!!bossPhone;
+  updateExtras();show('app');
+  tab(can('entry')?'E':can('reports')?'R':'J');
+  invInit(me.branches);
+  if(canEnter){loadSalesmen();loadList();loadFbr();loadExpenses()}
+}
+
+async function startLegacy(user){
   const{data:p}=await db.from('profiles').select('role,branch_id,full_name').eq('id',user.id).single();
   if(!p){alert('No profile set up for this user. Please contact the admin.');return db.auth.signOut()}
   me=p;canEnter=['branch','admin'].includes(p.role);
@@ -432,8 +535,7 @@ async function start(user){
   $('achTo').value=today();$('achTo').max=today();
   $('waAdmin').hidden=p.role!=='admin';
   $('mBranchBox').hidden=p.role!=='admin'; // branch users only see their own branch; admin may pick one
-  const{data:bp}=await db.from('settings').select('value').eq('key','boss_phone').single();
-  bossPhone=bp?.value||'';$('bossPhone').value=bossPhone;
+  await loadBoss();
   $('wdate').value=today();$('rmonth').value=today().slice(0,7);
   updateExtras();show('app');tab(canEnter?'E':'R');
   invInit(br);
@@ -1398,8 +1500,10 @@ $('waDaySummary').onclick=async()=>{
 };
 
 $('saveBoss').onclick=async()=>{
-  const{error}=await db.from('settings').update({value:$('bossPhone').value.trim()}).eq('key','boss_phone');
-  bossPhone=$('bossPhone').value.trim();$('bossMsg').className=error?'er':'ok';$('bossMsg').textContent=error?error.message:'Saved ✔';
+  if(!bossContactId)return $('bossMsg').textContent='Add the boss in boss_contacts first.';
+  const phone=$('bossPhone').value.trim();
+  const{error}=await db.from('boss_phones').upsert({contact_id:bossContactId,phone});
+  bossPhone=phone;$('bossMsg').className=error?'er':'ok';$('bossMsg').textContent=error?error.message:'Saved ✔';
   $('noBoss').hidden=!!bossPhone;
 };
 
