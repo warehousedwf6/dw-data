@@ -302,9 +302,10 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
     </div>
 
     <div id="ivI" hidden>
+      <p><button class="g" id="ivInNewBtn">+ New transfer in (received from warehouse or another branch)</button></p>
       <div class="card" id="ivInEdit" hidden><h2 id="ivInTitle"></h2>
         <div class="grid">
-          <div><label>Transfer from</label><input id="ivInFrom" disabled></div>
+          <div><label>Transfer from</label><input id="ivInFrom" disabled><select id="ivInFromSel" hidden></select></div>
           <div><label>Transfer to</label><input id="ivInTo" disabled></div>
           <div><label>Transfer date</label><input id="ivInDate" disabled></div>
           <div><label>Receiving date</label><input id="ivInRec" type="date"></div>
@@ -1842,23 +1843,40 @@ function ivRenderLists(){
       :'<p style="color:var(--mu)">No transfers found.</p>';
   }
 }
-window.ivOpen=id=>{const t=ivTrs.find(x=>x.id===id);if(!t)return;ivInId=id;
+window.ivOpen=id=>{const t=ivTrs.find(x=>x.id===id);if(!t)return;ivInId=id;$('ivInFrom').hidden=false;$('ivInFromSel').hidden=true;$('ivInDate').disabled=true;$('ivInRec').parentElement.hidden=false;
   ivIn=ivLinesOf(t,'sent').map(l=>({code:ivById.get(l.item_id)?.code||'',qty:String(l.qty),job_no:l.job_no}));
   $('ivInTitle').textContent=`Draft transfer in — ${ivNo(id)}`;$('ivInFrom').value=ivName(t.from_branch);$('ivInTo').value=ivName(t.to_branch);
   $('ivInDate').value=t.transfer_date;$('ivInRec').min=t.transfer_date;$('ivInRec').max=today();$('ivInRec').value=today();
   $('ivInMsg').textContent='';$('ivInEdit').hidden=false;ivGrid('In');$('ivInEdit').scrollIntoView()};
 function ivCloseIn(){ivInId=null;ivIn=[];$('ivInEdit').hidden=true}
 $('ivInClose').onclick=ivCloseIn;
+$('ivInNewBtn').onclick=()=>{
+  ivInId=null;ivIn=[ivBlank()];
+  $('ivInTitle').textContent='New transfer in';
+  $('ivInFrom').hidden=true;$('ivInFromSel').hidden=false;
+  $('ivInFromSel').innerHTML='<option value="">Warehouse</option>'+ivBr.filter(b=>b.id!==me.branch_id).map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
+  $('ivInTo').value=ivName(me.branch_id);
+  $('ivInDate').disabled=false;$('ivInDate').value=today();$('ivInDate').max=today();
+  $('ivInRec').parentElement.hidden=true;
+  $('ivInMsg').textContent='';$('ivInEdit').hidden=false;ivGrid('In');$('ivInEdit').scrollIntoView();
+};
 $('ivInSave').onclick=async()=>{
-  const d=$('ivInRec').value,lines=ivClean('In');
-  if(!d)return ivSay('ivInMsg','Select the receiving date.',true);
+  const create=ivInId===null;
+  const d=create?$('ivInDate').value:$('ivInRec').value,lines=ivClean('In');
+  if(!d)return ivSay('ivInMsg',create?'Select the date.':'Select the receiving date.',true);
   if(typeof lines==='string')return ivSay('ivInMsg',lines,true);
   if(!confirm('Save this transfer in? It cannot be changed afterwards.'))return;
   $('ivInSave').disabled=true;
-  const id=ivInId,{error}=await db.rpc('inv_receive_transfer',{p_id:id,p_date:d,p_lines:lines});
+  let id,error;
+  if(create){
+    const fromSel=$('ivInFromSel').value;
+    ({data:id,error}=await db.rpc('inv_create_incoming',{p_from:fromSel?+fromSel:null,p_to:me.branch_id,p_date:d,p_lines:lines}));
+  }else{
+    id=ivInId;({error}=await db.rpc('inv_receive_transfer',{p_id:id,p_date:d,p_lines:lines}));
+  }
   $('ivInSave').disabled=false;
   if(error)return ivSay('ivInMsg',error.message,true);
-  ivCloseIn();await ivLoad();ivSay('ivMsg',`${ivNo(id)} received ✔`);
+  ivCloseIn();await ivLoad();ivSay('ivMsg',`${ivNo(id)} ${create?'saved':'received'} ✔`);
 };
 window.ivCancel=async id=>{
   if(!confirm(`Cancel ${ivNo(id)}? The stock returns to the sender.`))return;
