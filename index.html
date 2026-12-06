@@ -61,6 +61,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
         <div><label id="jobLbl">Job number</label><input id="job"></div>
         <div><label>Salesman</label><select id="sm"></select></div>
         <div><label>Customer name</label><input id="cname"></div>
+        <div><label>Press card ref (optional)</label><input id="pref" placeholder="WAH00001"></div>
         <div><label>Customer WhatsApp #</label><input id="cphone" placeholder="03xx-xxxxxxx"></div>
         <div><label>Total amount (negative = refund)</label><input id="total" type="number" step="any"></div>
         <div><label>Adv amount</label><input id="adv" type="number" step="any"></div>
@@ -71,7 +72,8 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
         <div><label>E/P</label><input id="ep" type="number" step="any" class="p"></div>
         <div><label>A/C</label><input id="ac" type="number" step="any" class="p"></div>
       </div>
-      <p id="jobInfo" hidden style="margin:10px 0 0;font-size:13px"></p><br>
+      <p id="jobInfo" hidden style="margin:10px 0 0;font-size:13px"></p>
+      <p id="prefInfo" hidden style="margin:10px 0 0;font-size:13px"></p><br>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button id="save">Save entry</button><button class="g" id="cancelEdit" hidden>Cancel edit</button><span id="chk"></span><span id="msg"></span></div>
       <div id="waAfter" hidden style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="g" id="waGreetBtn">📩 1. Greeting</button>
@@ -323,7 +325,7 @@ const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 // ---- Same-browser lock: a second window may not open a different branch ----
 const lockChan=new BroadcastChannel('dw-branch-lock');
 lockChan.onmessage=e=>{
-  if(e.data?.type==='query'&&me?.branch_id)
+  if(e.data?.type==='query'&&me?.role==='branch'&&me?.branch_id)
     lockChan.postMessage({type:'holding',branch:me.branch_id});
 };
 function otherWindowBranch(){
@@ -443,7 +445,7 @@ async function loadBoss(){
 }
 
 async function start(user){
-  const{data:a}=await db.from('user_access').select('full_name,role,is_active').eq('user_id',user.id).maybeSingle();
+  const{data:a}=await db.from('user_access').select('full_name,role,is_active,default_branch_id').eq('user_id',user.id).maybeSingle();
   if(!a)return startLegacy(user);                 // old profile login, until cutover
   if(!a.is_active){alert('This login is disabled. Contact the admin.');return db.auth.signOut()}
   const{data:mods}=await db.from('user_modules').select('module_code').eq('user_id',user.id);
@@ -456,6 +458,18 @@ async function start(user){
   branchInfo={};br.forEach(b=>branchInfo[b.id]=b);
   const allowed=a.role==='partial_admin'?br.filter(b=>(ub||[]).some(x=>x.branch_id===b.id)):br;
   me={user_id:user.id,full_name:a.full_name,role_name:a.role,role:isAdmin?'admin':'branch',allowed,branches:br};
+  if(isAdmin){                                   // admin: no branch lock, all branches
+    me.branch_id=br[0]?.id||null;
+    await openApp();return;
+  }
+  if(a.role==='partial_admin'){                  // partial admin: opens on default branch, no picker
+    const first=allowed.find(b=>b.id===a.default_branch_id)||allowed[0];
+    if(!first){alert('No branches are assigned to this login. Contact the admin.');return db.auth.signOut()}
+    const{error}=await db.rpc('select_branch',{p_branch:first.id});
+    if(error){alert(error.message);return db.auth.signOut()}
+    me.branch_id=first.id;
+    await openApp();startHeartbeat();return;
+  }
   $('pickSel').innerHTML=allowed.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   $('login').hidden=true;$('app').hidden=true;$('pick').hidden=false;
 }
@@ -483,10 +497,11 @@ function startHeartbeat(){
 
 async function openApp(){
   const isAdmin=me.role==='admin';
-  const list=isAdmin?me.branches:me.branches.filter(b=>b.id===me.branch_id);
+  const isPartial=me.role_name==='partial_admin';
+  const list=isAdmin?me.branches:isPartial?me.allowed:me.branches.filter(b=>b.id===me.branch_id);
   const opts=list.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   const allOpts=me.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
-  $('branch').innerHTML=opts;$('branch').value=me.branch_id;$('branch').disabled=true;
+  $('branch').innerHTML=opts;$('branch').value=me.branch_id;$('branch').disabled=!(isAdmin||isPartial);
   $('rbranch').innerHTML=(me.allowed.length>1?'<option value="">All branches</option>':'')+me.allowed.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   $('sbranch').innerHTML=$('stbranch').innerHTML=$('jeBranch').innerHTML=$('mBranch').innerHTML=opts;
   $('tgBranch').innerHTML=$('comBranch').innerHTML=$('comMoBranch').innerHTML=allOpts;
@@ -568,7 +583,15 @@ async function loadSalesmen(){
   $('sm').innerHTML=rows.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')||'<option value="">(no salesmen — ask admin)</option>';
   if(rows.some(s=>String(s.id)===prev))$('sm').value=prev; // keep the person already picked
 }
-$('branch').onchange=()=>{jobLookup();updateExtras();loadSalesmen();loadList();loadFbr();loadExpenses()};
+$('branch').onchange=async()=>{
+  const id=+$('branch').value;
+  if(me.role_name==='partial_admin'){
+    const{error}=await db.rpc('select_branch',{p_branch:id});
+    if(error){alert(error.message);$('branch').value=me.branch_id;return}
+  }
+  me.branch_id=id;
+  jobLookup();updateExtras();loadSalesmen();loadList();loadFbr();loadExpenses();
+};
 $('date').onchange=()=>{loadList();loadFbr();loadExpenses()};
 $('dept').onchange=()=>{$('jobLbl').textContent=$('dept').value==='ug'?'Book number':'Job number';jobLookup()};
 // ---- Same job number entered again (advance / balance received later): bring back the earlier details ----
@@ -599,14 +622,46 @@ function check(){const r=n($('adv').value)+n($('bal').value),p=[...document.quer
   $('chk').innerHTML=`Received (Adv+Bal): <b>${fmt(r)}</b> · Payments: <b>${fmt(p)}</b> `+(r===p?'<span class="ok">✔ matches</span>':'<span class="er">✖ must match</span>')}
 ['adv','bal','cash','card','ep','ac'].forEach(i=>$(i).oninput=check);check();
 
+let prefTimer=null,prefVisit=null;
+function pressPhone(m){m=m||'';return(m.startsWith('92')&&m.length===12)?'0'+m.slice(2):m}
+function visitToRx(v){
+  const sec=v.rx_type==='old'?'old':v.rx_type==='cl'?'cl':'new';
+  const rx={cl:{r:{},l:{}},new:{r:{},l:{}},old:{r:{},l:{}}};
+  rx[sec]={r:{sph:v.rs||'',cyl:v.rc||'',axis:v.ra||'',add:v.rd||''},l:{sph:v.ls||'',cyl:v.lc||'',axis:v.la||'',add:v.ld||''}};
+  return rx;
+}
+$('pref').oninput=()=>{clearTimeout(prefTimer);prefTimer=setTimeout(prefLookup,400)};
+$('pref').onchange=prefLookup;
+async function prefLookup(){
+  const ref=$('pref').value.trim().toUpperCase(),info=$('prefInfo');
+  prefVisit=null;
+  if(!ref){info.hidden=true;return}
+  const{data:v,error}=await db.from('visits').select('id,press_ref,branch_id,patient_name,mobile').eq('press_ref',ref).maybeSingle();
+  if($('pref').value.trim().toUpperCase()!==ref)return;
+  info.hidden=false;
+  if(error){info.className='er';info.textContent='Lookup failed: '+error.message;return}
+  if(!v){info.className='er';info.textContent='No card with reference '+ref+'. Check the number on the card.';return}
+  prefVisit=v;
+  if(!$('cname').value.trim()&&v.patient_name)$('cname').value=v.patient_name;
+  if(!$('cphone').value.trim()&&v.mobile)$('cphone').value=pressPhone(v.mobile);
+  const sameBranch=String(v.branch_id)===$('branch').value;
+  const cardBr=branchInfo[v.branch_id]?.name||'',saleBr=branchInfo[+$('branch').value]?.name||'';
+  const{data:prior}=await db.from('sales').select('entry_date,job_no').eq('press_ref',ref).order('entry_date',{ascending:false}).limit(20);
+  let t=sameBranch?`Card ${ref} · ${v.patient_name}`:`Card ${ref} from ${cardBr} · sale at ${saleBr} (recorded at ${saleBr})`;
+  if(prior&&prior.length)t+=`. Already used on ${prior.length} sale${prior.length>1?'s':''}: `+prior.slice(0,5).map(p=>`${p.entry_date} job ${p.job_no}`).join(', ')+(prior.length>5?' …':'');
+  info.className=sameBranch?'ok':'';
+  info.textContent=t;
+}
 $('save').onclick=async()=>{
   const v=i=>n($(i).value),r=v('adv')+v('bal'),p=v('cash')+v('card')+v('ep')+v('ac');
   if(!$('job').value.trim()||!$('sm').value)return $('msg').textContent='Job/book number and salesman are required.';
   if(r!==p)return $('msg').textContent='Adv+Bal must equal Cash+Card+E/P+A/C (both can be 0 if nothing is collected yet).';
   if(r>v('total'))return $('msg').textContent='Adv+Bal cannot exceed total amount.';
   const cname=$('cname').value.trim(),cphone=$('cphone').value.trim(),job=$('job').value.trim();
+  const pr=$('pref').value.trim().toUpperCase();
+  if(pr&&!prefVisit)return $('msg').textContent='Press card reference not found. Check the number on the card, or clear it.';
   const cardMachine=$('cardmachine').value.trim()||(v('card')>0?'CARD':null); // no machine # given but card was used -> default label
-  const payload={branch_id:+$('branch').value,entry_date:$('date').value,department:$('dept').value,job_no:job,
+  const payload={press_ref:pr||null,branch_id:+$('branch').value,entry_date:$('date').value,department:$('dept').value,job_no:job,
     salesman_id:+$('sm').value,customer_name:cname||null,customer_phone:cphone||null,
     total_amount:v('total'),adv_amount:v('adv'),bal_amount:v('bal'),cash:v('cash'),card:v('card'),card_machine:cardMachine,ep:v('ep'),ac:v('ac')};
   const wasEditing=!!editingId;
@@ -621,7 +676,7 @@ $('save').onclick=async()=>{
       $('waAfter').hidden=false;
     } else $('waAfter').hidden=true;
     if(wasEditing){editingId=null;$('save').textContent='Save entry';$('cancelEdit').hidden=true;if(preEditDate){$('date').value=preEditDate;preEditDate=null}}
-    ['job','cname','cphone','total','adv','bal','cash','card','cardmachine','ep','ac'].forEach(i=>$(i).value='');lastAutoTotal=null;$('jobInfo').hidden=true;check();loadList();
+    ['job','cname','cphone','total','adv','bal','cash','card','cardmachine','ep','ac'].forEach(i=>$(i).value='');lastAutoTotal=null;$('jobInfo').hidden=true;prefVisit=null;$('pref').value='';$('prefInfo').hidden=true;check();loadList();
   }
 };
 $('cancelEdit').onclick=()=>{
@@ -642,7 +697,8 @@ window.editSale=async function(id){
   if(error)return alert(error.message);
   preEditDate=$('date').value;editingId=id;$('jobInfo').hidden=true;lastAutoTotal=null;
   $('date').value=r.entry_date;$('dept').value=r.department;$('jobLbl').textContent=r.department==='ug'?'Book number':'Job number';
-  $('job').value=r.job_no;$('cname').value=r.customer_name||'';$('cphone').value=r.customer_phone||'';
+  $('job').value=r.job_no;$('cname').value=r.customer_name||'';
+  $('pref').value=r.press_ref||'';prefVisit=r.press_ref?{press_ref:r.press_ref}:null;$('cphone').value=r.customer_phone||'';
   $('total').value=r.total_amount;$('adv').value=r.adv_amount;$('bal').value=r.bal_amount;
   $('cash').value=r.cash||'';$('card').value=r.card||'';$('cardmachine').value=(r.card_machine==='CARD'?'':r.card_machine)||'';
   $('ep').value=r.ep||'';$('ac').value=r.ac||'';
@@ -840,6 +896,10 @@ async function jeLoadRx(){
   if(!data||!rxAny(data.rx)){ // none on this row: use the one saved with the job's earlier entry
     const sib=await jeSiblings(id);
     if(sib.length){const{data:o}=await db.from('job_prescriptions').select('rx').in('sale_id',sib).limit(1);if(o&&o[0]&&rxAny(o[0].rx))data=o[0]}
+  }
+  if(!data||!rxAny(data.rx)){ // none saved: use the press card linked to this sale
+    const{data:sl}=await db.from('sales').select('press_ref').eq('id',id).maybeSingle();
+    if(sl&&sl.press_ref){const{data:cv}=await db.from('visits').select('rx_type,rs,rc,ra,rd,rv,ls,lc,la,ld,lv').eq('press_ref',sl.press_ref).maybeSingle();if(cv)data={rx:visitToRx(cv)}}
   }
   if(!data||$('jeJob').value!==id||rxAny(jeRx))return; // nothing saved yet, user moved on, or already typing
   const o=rxBlank();RX_PANELS.forEach(p=>RX_EYES.forEach(([e])=>p.cols.forEach(c=>{o[p.k][e][c]=rxVal(data.rx,p.k,e,c)})));
