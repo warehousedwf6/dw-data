@@ -2077,9 +2077,22 @@ function lnParse(txt){
   });
 }
 async function lnItems(){
-  const{data}=await db.from('inv_items').select('id,code,description').eq('category','OL').order('code');
+  const[{data:items},pwRes]=await Promise.all([
+    db.from('inv_items').select('id,code,description').eq('category','OL').order('code'),
+    fetchAll(()=>db.from('lens_powers').select('item_id,sph,cyl').order('id'))]);
+  const sum={};
+  (pwRes.data||[]).forEach(p=>{
+    const s=sum[p.item_id]||(sum[p.item_id]={n:0,sMin:Infinity,sMax:-Infinity,cMin:Infinity,cMax:-Infinity});
+    const sp=Number(p.sph),cy=Number(p.cyl);
+    s.n++;s.sMin=Math.min(s.sMin,sp);s.sMax=Math.max(s.sMax,sp);s.cMin=Math.min(s.cMin,cy);s.cMax=Math.max(s.cMax,cy);
+  });
+  const rng=(hi,lo)=>`${fmtP(hi)} to ${fmtP(lo)}`;
   const prev=$('lnItem').value;
-  $('lnItem').innerHTML=(data||[]).map(x=>`<option value="${x.id}">${esc(x.code)} · ${esc(x.description)}</option>`).join('')||'<option value="">(no ophthalmic lens items yet)</option>';
+  $('lnItem').innerHTML=(items||[]).map(x=>{
+    const s=sum[x.id];
+    const tail=s?` · Sph ${rng(s.sMax,s.sMin)} · Cyl ${rng(s.cMax,s.cMin)} · ${s.n} powers`:' · no powers yet';
+    return `<option value="${x.id}">${esc(x.code)} · ${esc(x.description)}${esc(tail)}</option>`;
+  }).join('')||'<option value="">(no ophthalmic lens items yet)</option>';
   if(prev&&[...$('lnItem').options].some(o=>o.value===prev))$('lnItem').value=prev;
   lnList();
 }
