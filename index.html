@@ -49,7 +49,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
 
 <section id="app" hidden>
   <div class="bar noprint"><h1 id="who"></h1>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="g" id="tabE">Entry</button><button class="g" id="tabJ">Job Entry</button><button class="g" id="tabR">Reports</button><button class="g" id="tabS">Salesmen</button><button class="g" id="tabT">Staff</button><button class="g" id="tabC">Commission</button><button class="g" id="tabW">WhatsApp</button><button class="g" id="tabM">Send Msg</button><button class="g" id="tabI">Import</button><button class="g" id="tabV">Inventory</button><button class="g" id="logout">Logout</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="g" id="tabE">Entry</button><button class="g" id="tabJ">Job Entry</button><button class="g" id="tabR">Reports</button><button class="g" id="tabS">Salesmen</button><button class="g" id="tabT">Staff</button><button class="g" id="tabC">Commission</button><button class="g" id="tabW">WhatsApp</button><button class="g" id="tabM">Send Msg</button><button class="g" id="tabI">Import</button><button class="g" id="tabV">Inventory</button><button class="g" id="tabA" hidden>Accounts</button> <button class="g" id="logout">Logout</button></div>
   </div>
 
   <div id="entry">
@@ -259,7 +259,26 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
       </div>
     </div>
   </div>
-  <div id="inventory" hidden>
+  <div id="accounts" hidden>
+ <div class="card"><h2>Create login</h2>
+  <div class="grid">
+   <div><label>Full name</label><input id="acName"></div>
+   <div><label>Mobile number (login ID)</label><input id="acMobile" placeholder="03XX-XXXXXXX"></div>
+   <div><label>Role</label><select id="acRole"><option value="staff">Staff</option><option value="optometrist">Optometrist</option><option value="partial_admin">Partial admin</option><option value="admin">Admin</option></select></div>
+   <div id="acOptBox" hidden><label>Optometrist (from the list)</label><select id="acOpt"></select></div>
+   <div><label>Password</label><input id="acPw"></div>
+  </div><br>
+  <div id="acPartial" hidden>
+   <label>Branches this partial admin can access</label>
+   <div id="acBr" style="display:flex;flex-wrap:wrap;gap:8px 16px;margin-bottom:10px"></div>
+   <label>Modules</label>
+   <div id="acMod" style="display:flex;flex-wrap:wrap;gap:8px 16px"></div><br>
+  </div>
+  <button class="g" id="acGen">Generate password</button> <button id="acSave">Create login</button> <span id="acMsg"></span>
+ </div>
+ <div class="card"><h2>Logins</h2><div class="wrap" id="acList"></div></div>
+</div>
+<div id="inventory" hidden>
     <div class="bar" style="justify-content:flex-start">
       <button class="g" id="ivNavS">Items &amp; Stock</button><button class="g" id="ivNavO">Transfer Out</button><button class="g" id="ivNavI">Transfer In</button><button class="g" id="ivNavR">Refresh</button><span id="ivMsg"></span>
     </div>
@@ -345,7 +364,7 @@ const today=()=>new Date().toLocaleDateString('en-CA');
 let me, canEnter, bossPhone='', branchInfo={}, editingId=null, preEditDate=null;
 
 const show=id=>{$('login').hidden=id!=='login';$('app').hidden=id!=='app'};
-const tab=t=>{$('entry').hidden=t!=='E';$('jobentry').hidden=t!=='J';$('report').hidden=t!=='R';$('sal').hidden=t!=='S';$('staff').hidden=t!=='T';$('comm').hidden=t!=='C';$('wa').hidden=t!=='W';$('msgs').hidden=t!=='M';$('imp').hidden=t!=='I';$('inventory').hidden=t!=='V';['E','J','R','S','T','C','W','M','I','V'].forEach(x=>$('tab'+x).classList.toggle('on',t===x))};
+const tab=t=>{$('accounts').hidden=t!=='A';$('tabA').classList.toggle('on',t==='A');$('entry').hidden=t!=='E';$('jobentry').hidden=t!=='J';$('report').hidden=t!=='R';$('sal').hidden=t!=='S';$('staff').hidden=t!=='T';$('comm').hidden=t!=='C';$('wa').hidden=t!=='W';$('msgs').hidden=t!=='M';$('imp').hidden=t!=='I';$('inventory').hidden=t!=='V';['E','J','R','S','T','C','W','M','I','V'].forEach(x=>$('tab'+x).classList.toggle('on',t===x))};
 
 // ---- WhatsApp helpers (click-to-chat; opens WhatsApp with the message pre-filled) ----
 function waNum(p){p=(p||'').replace(/[^\d+]/g,'');if(p.startsWith('+'))p=p.slice(1);
@@ -534,9 +553,11 @@ async function openApp(){
   $('wdate').value=today();$('rmonth').value=today().slice(0,7);
 
   await loadBoss();$('noBoss').hidden=!!bossPhone;
+  $('tabA').hidden=me.role!=='admin';
   updateExtras();show('app');
   tab(can('entry')?'E':can('reports')?'R':'J');
   invInit(me.branches);
+  if(window.loadInvForJE)loadInvForJE();
   if(canEnter){loadSalesmen();loadList();loadFbr();loadExpenses()}
 }
 
@@ -1960,6 +1981,63 @@ $('ivLoc').onchange=ivLoadStock;$('ivFCat').onchange=$('ivSearch').oninput=ivRen
   };
 
   // load the list when the Job Entry tab opens
+  window.loadInvForJE=loadInvForJE;
   $('tabJ').addEventListener('click',()=>setTimeout(loadInvForJE,0));
 })();
+
+// ---- Accounts (admin): create and manage logins through /api/users ----
+const acGenPw=()=>{const c='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';const a=new Uint32Array(10);crypto.getRandomValues(a);return [...a].map(n=>c[n%c.length]).join('')};
+async function acApi(body){
+  const{data:{session}}=await db.auth.getSession();
+  const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||'Request failed');
+  return j;
+}
+async function loadAccountOptions(){
+  const[{data:op},{data:md},{data:brs}]=await Promise.all([
+    db.from('optometrists').select('name').eq('is_active',true).order('name'),
+    db.from('modules').select('code,label').order('code'),
+    db.from('branches').select('id,name').eq('is_active',true).order('name')]);
+  $('acOpt').innerHTML='<option value="">— choose —</option>'+(op||[]).map(x=>`<option>${esc(x.name)}</option>`).join('');
+  $('acMod').innerHTML=(md||[]).map(x=>`<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" value="${esc(x.code)}" ${['reports','press_view'].includes(x.code)?'checked':''} style="width:auto"> ${esc(x.label)}</label>`).join('');
+  $('acBr').innerHTML=(brs||[]).map(b=>`<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" value="${b.id}" style="width:auto"> ${esc(b.name)}</label>`).join('');
+}
+$('acRole').onchange=()=>{const r=$('acRole').value;$('acPartial').hidden=r!=='partial_admin';$('acOptBox').hidden=r!=='optometrist'};
+$('acGen').onclick=()=>{$('acPw').value=acGenPw()};
+$('acSave').onclick=async()=>{
+  const m=$('acMsg');m.className='er';m.textContent='';
+  const role=$('acRole').value;
+  const body={action:'create',name:$('acName').value.trim(),mobile:$('acMobile').value,role,password:$('acPw').value,
+    optometrist:$('acOpt').value,
+    branches:[...document.querySelectorAll('#acBr input:checked')].map(x=>+x.value),
+    modules:[...document.querySelectorAll('#acMod input:checked')].map(x=>x.value)};
+  if(!body.name)return m.textContent='Enter the full name.';
+  if(!body.password)return m.textContent='Set or generate a password.';
+  if(role==='optometrist'&&!body.optometrist)return m.textContent='Choose the optometrist.';
+  if(role==='partial_admin'&&!body.branches.length)return m.textContent='Tick at least one branch.';
+  $('acSave').disabled=true;
+  try{
+    const r=await acApi(body);
+    m.className='ok';m.innerHTML=`Created. Give this privately → Mobile: <b>${esc(r.mobile)}</b> · Password: <b>${esc(r.password)}</b>`;
+    $('acName').value=$('acMobile').value='';$('acPw').value='';
+    loadAccounts();
+  }catch(e){m.textContent=e.message}
+  $('acSave').disabled=false;
+};
+async function loadAccounts(){
+  try{
+    const r=await acApi({action:'list'});
+    $('acList').innerHTML='<table class="t"><thead><tr><th>Mobile</th><th>Name</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>'+
+      r.users.map(u=>`<tr><td>${esc(u.mobile)}</td><td class="l">${esc(u.full_name)}</td><td>${esc(u.role)}</td><td>${u.is_active?'Active':'<b class="er">Disabled</b>'}</td><td><span class="act"><button class="g" onclick="acToggle('${esc(u.mobile)}',${!u.is_active})">${u.is_active?'Disable':'Enable'}</button> <button class="g" onclick="acPassword('${esc(u.mobile)}')">New password</button></span></td></tr>`).join('')+'</tbody></table>';
+  }catch(e){$('acList').textContent=e.message}
+}
+window.acToggle=async(mobile,on)=>{try{await acApi({action:'set_active',mobile,active:on});loadAccounts()}catch(e){alert(e.message)}};
+window.acPassword=async mobile=>{
+  const p=prompt('New password for '+mobile+' (at least 8 characters). Leave empty to generate one:','');
+  if(p===null)return;
+  const pw=p||acGenPw();
+  try{await acApi({action:'set_password',mobile,password:pw});alert('New password for '+mobile+': '+pw)}catch(e){alert(e.message)}
+};
+$('tabA').onclick=()=>{tab('A');loadAccountOptions();loadAccounts()};
 </script></main></body></html>
