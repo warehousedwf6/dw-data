@@ -265,7 +265,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
    <div><label>Full name</label><input id="acName"></div>
    <div><label>Mobile number (login ID)</label><input id="acMobile" placeholder="03XX-XXXXXXX"></div>
    <div><label>Role</label><select id="acRole"><option value="staff">Staff</option><option value="optometrist">Optometrist</option><option value="partial_admin">Partial admin</option><option value="admin">Admin</option></select></div>
-   <div id="acOptBox" hidden><label>Optometrist (from the list)</label><select id="acOpt"></select></div>
+   <div id="acOptBox" hidden><label>Optometrist name (new names are added to the list)</label><input id="acOpt" list="acOptList" placeholder="Dr. Full Name"><datalist id="acOptList"></datalist></div>
    <div><label>Password</label><input id="acPw"></div>
   </div><br>
   <div id="acPartial" hidden>
@@ -293,6 +293,23 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
           <div id="ivCodeBox"><label>Code (blank = automatic)</label><input id="ivCode"></div>
         </div><br>
         <button id="ivSave">Create item</button> <button class="g" id="ivCancelEdit" hidden>Cancel edit</button> <span id="ivSaveMsg"></span>
+      </div>
+      <div class="card" id="lensCard"><h2>Lens powers (single vision)</h2>
+        <p style="color:var(--mu);font-size:13px;margin-top:0">Ranges and steps are set per lens item. Steps: from:to:step, comma separated, for example <b>0:-6:0.25, -6:-10:0.50</b>. Powers are in hundredths internally, so use decimals.</p>
+        <div class="grid">
+          <div><label>Lens item (category OL)</label><select id="lnItem"></select></div>
+          <div><label>Sphere steps</label><input id="lnSph" placeholder="0:-6:0.25"></div>
+          <div><label>Cylinder steps</label><input id="lnCyl" placeholder="0:-6:0.25"></div>
+        </div><br>
+        <button id="lnGen">Create powers (bulk)</button> <span id="lnMsg"></span>
+        <hr style="margin:14px 0;border:0;border-top:1px solid var(--bd)">
+        <div class="grid">
+          <div><label>Single power: sphere</label><input id="lnS1" placeholder="-2.25"></div>
+          <div><label>Cylinder</label><input id="lnC1" placeholder="-1.00"></div>
+          <div style="align-self:end"><button class="g" id="lnAdd">Add single power</button></div>
+        </div><br>
+        <div class="grid"><div><label>Filter by sphere or cylinder</label><input id="lnFilter" placeholder="-2.25"></div></div>
+        <div class="wrap" id="lnList" style="margin-top:8px"></div>
       </div>
       <div class="card"><h2 id="ivStockTitle">Items &amp; stock</h2>
         <div class="grid">
@@ -843,7 +860,7 @@ function jeCheck(){
     used++;sum+=jeCents(l[p.a]);
     if(reason)return;
     if(!String(l[p.d]).trim())reason=`Row ${i+1}: enter the ${p.label} name`;
-    else if(!(Number.isInteger(n(l[p.q]))&&n(l[p.q])>=1))reason=`Row ${i+1}: enter a quantity (1 or more) for the ${p.label}`;
+    else if(String(l[p.q]).trim()===''||!Number.isInteger(n(l[p.q])))reason=`Row ${i+1}: enter a whole quantity (0, 1, or negative) for the ${p.label}`;
   }));
   const diff=jeCents(jobTotal)-sum;
   if(!used)reason='Add at least one item';
@@ -2001,7 +2018,7 @@ async function loadAccountOptions(){
     db.from('optometrists').select('name').eq('is_active',true).order('name'),
     db.from('modules').select('code,label').order('code'),
     db.from('branches').select('id,name').eq('is_active',true).order('name')]);
-  $('acOpt').innerHTML='<option value="">— choose —</option>'+(op||[]).map(x=>`<option>${esc(x.name)}</option>`).join('');
+  $('acOptList').innerHTML=(op||[]).map(x=>`<option value="${esc(x.name)}">`).join('');
   $('acMod').innerHTML=(md||[]).map(x=>`<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" value="${esc(x.code)}" ${['reports','press_view'].includes(x.code)?'checked':''} style="width:auto"> ${esc(x.label)}</label>`).join('');
   $('acBr').innerHTML=(brs||[]).map(b=>`<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" value="${b.id}" style="width:auto"> ${esc(b.name)}</label>`).join('');
 }
@@ -2016,7 +2033,7 @@ $('acSave').onclick=async()=>{
     modules:[...document.querySelectorAll('#acMod input:checked')].map(x=>x.value)};
   if(!body.name)return m.textContent='Enter the full name.';
   if(!body.password)return m.textContent='Set or generate a password.';
-  if(role==='optometrist'&&!body.optometrist)return m.textContent='Choose the optometrist.';
+  if(role==='optometrist'&&!body.optometrist.trim())return m.textContent='Enter the optometrist name.';
   if(role==='partial_admin'&&!body.branches.length)return m.textContent='Tick at least one branch.';
   $('acSave').disabled=true;
   try{
@@ -2042,4 +2059,75 @@ window.acPassword=async mobile=>{
   try{await acApi({action:'set_password',mobile,password:pw});alert('New password for '+mobile+': '+pw)}catch(e){alert(e.message)}
 };
 $('tabA').onclick=()=>{tab('A');loadAccountOptions();loadAccounts()};
+
+// ---- Lens powers (single vision): per-item ranges and steps, bulk or single creation ----
+const lnCents=v=>Math.round(parseFloat(v)*100);
+const fmtP=v=>(Number(v)>0?'+':'')+Number(v).toFixed(2);
+function lnParse(txt){
+  const segs=String(txt||'').split(',').map(x=>x.trim()).filter(Boolean);
+  if(!segs.length)throw new Error('Enter at least one step range');
+  return segs.map(seg=>{
+    const p=seg.split(':').map(x=>x.trim());
+    if(p.length!==3||p.some(x=>x===''||isNaN(parseFloat(x))))throw new Error('Use from:to:step, for example 0:-6:0.25 (got "'+seg+'")');
+    const f=lnCents(p[0]),t=lnCents(p[1]),s=lnCents(p[2]);
+    if(s<=0)throw new Error('The step must be above 0 in "'+seg+'"');
+    if(f===t)throw new Error('From and to must differ in "'+seg+'"');
+    if(Math.abs(t-f)%s!==0)throw new Error('The range in "'+seg+'" does not divide evenly by its step');
+    return{f,t,s};
+  });
+}
+async function lnItems(){
+  const{data}=await db.from('inv_items').select('id,code,description').eq('category','OL').order('code');
+  const prev=$('lnItem').value;
+  $('lnItem').innerHTML=(data||[]).map(x=>`<option value="${x.id}">${esc(x.code)} · ${esc(x.description)}</option>`).join('')||'<option value="">(no ophthalmic lens items yet)</option>';
+  if(prev&&[...$('lnItem').options].some(o=>o.value===prev))$('lnItem').value=prev;
+  lnList();
+}
+async function lnList(){
+  const item=+$('lnItem').value;
+  if(!item){$('lnList').innerHTML='';return}
+  const{data,error}=await db.rpc('lens_stock',{p_item:item});
+  if(error)return $('lnList').innerHTML=`<p class="er">${esc(error.message)}</p>`;
+  const all=data||[],q=$('lnFilter').value.trim();
+  const rows=all.filter(r=>!q||String(fmtP(r.sph)).includes(q)||String(fmtP(r.cyl)).includes(q));
+  if(!all.length)return $('lnList').innerHTML='<p style="color:var(--mu)">No powers yet. Create them above.</p>';
+  $('lnList').innerHTML=`<p style="margin:0 0 6px">${rows.length} of ${all.length} power${all.length===1?'':'s'}</p>`+
+    '<table class="t"><thead><tr><th>Sphere</th><th>Cylinder</th><th>Warehouse stock</th><th></th></tr></thead><tbody>'+
+    rows.slice(0,500).map(r=>`<tr><td>${fmtP(r.sph)}</td><td>${fmtP(r.cyl)}</td><td>${r.qty}</td><td>${ivAdmin()?`<button class="g" onclick="lnReceive(${r.power_id})">Receive qty</button>`:''}</td></tr>`).join('')+
+    '</tbody></table>'+(rows.length>500?'<p style="color:var(--mu)">Showing 500. Use the filter to narrow.</p>':'');
+}
+$('lnItem').onchange=lnList;
+$('lnFilter').oninput=lnList;
+$('lnGen').onclick=async()=>{
+  const m=$('lnMsg');m.className='er';m.textContent='';
+  const item=+$('lnItem').value;if(!item)return m.textContent='Choose a lens item.';
+  let sph,cyl;
+  try{sph=lnParse($('lnSph').value);cyl=lnParse($('lnCyl').value)}catch(e){return m.textContent=e.message}
+  $('lnGen').disabled=true;
+  const{data,error}=await db.rpc('lens_generate',{p_item:item,p_sph:sph,p_cyl:cyl});
+  $('lnGen').disabled=false;
+  if(error)return m.textContent=error.message;
+  m.className='ok';m.textContent=`${data} new power${data===1?'':'s'} created. Existing powers were kept.`;
+  lnList();
+};
+$('lnAdd').onclick=async()=>{
+  const m=$('lnMsg');m.className='er';m.textContent='';
+  const item=+$('lnItem').value;if(!item)return m.textContent='Choose a lens item.';
+  const s=lnCents($('lnS1').value),c=lnCents($('lnC1').value);
+  if(isNaN(s)||isNaN(c))return m.textContent='Enter sphere and cylinder, for example -2.25 and -1.00.';
+  if(s%25||c%25)return m.textContent='Single powers must be in 0.25 steps. Use bulk creation for other steps.';
+  const{error}=await db.from('lens_powers').insert({item_id:item,sph:s/100,cyl:c/100});
+  if(error)return m.textContent=/duplicate/i.test(error.message)?'That power already exists for this item.':error.message;
+  m.className='ok';m.textContent='Power added.';$('lnS1').value=$('lnC1').value='';lnList();
+};
+window.lnReceive=async id=>{
+  const v=prompt('Quantity received into Warehouse (use a minus number to correct a mistake):');
+  if(v===null)return;
+  const q=Number(v);
+  if(!Number.isInteger(q)||!q)return alert('Enter a whole number.');
+  const{error}=await db.from('lens_moves').insert({power_id:id,branch_id:null,qty:q,kind:'receive',entry_date:today()});
+  if(error)return alert(error.message);
+  lnList();
+};
+$('tabV').addEventListener('click',()=>setTimeout(lnItems,300));
 </script></main></body></html>
