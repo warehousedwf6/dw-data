@@ -291,6 +291,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
           <div><label>Description</label><input id="ivDesc"></div>
           <div id="ivQtyBox"><label>Qty received (can be 0)</label><input id="ivQty" type="number" min="0" step="1" value="0"></div>
           <div id="ivCodeBox"><label>Code (blank = automatic)</label><input id="ivCode"></div>
+          <div><label>Sale price</label><input id="ivPrice" type="number" step="any" min="0" placeholder="0"></div>
         </div><br>
         <button id="ivSave">Create item</button> <button class="g" id="ivCancelEdit" hidden>Cancel edit</button> <span id="ivSaveMsg"></span>
       </div>
@@ -920,13 +921,13 @@ async function jeSiblings(id){
 async function jePrefill(){
   const id=$('jeJob').value;$('jeCopied').hidden=true;if(!id)return;
   const sib=await jeSiblings(id);if(!sib.length)return;
-  const{data:recs}=await db.from('commission_records').select('sale_id,entry_date,item_type,item_qty,item_amount,lens_type,lens_qty,lens_amount').in('sale_id',sib).order('id');
+  const{data:recs}=await db.from('commission_records').select('sale_id,entry_date,item_code,item_type,item_qty,item_price,item_disc,item_amount,lens_code,lens_type,lens_qty,lens_price,lens_disc,lens_amount,lens_eye,lens_power_id').in('sale_id',sib).order('id');
   if(!recs||!recs.length)return;
   const src=sib.find(sid=>recs.some(r=>r.sale_id===sid)),rows=recs.filter(r=>r.sale_id===src);
   const untouched=jeLines.every(l=>!jeUsed(l,JE_PARTS[0])&&!jeUsed(l,JE_PARTS[1]));
   if($('jeJob').value!==id||!untouched)return; // user moved on or already typing
   const v=x=>x==null?'':String(x);
-  jeLines=rows.map(r=>({item:v(r.item_type),iq:v(r.item_qty),ia:r.item_type?v(r.item_amount):'',lens:v(r.lens_type),lq:v(r.lens_qty),la:r.lens_type?v(r.lens_amount):'',le:r.lens_eye||'',lpid:r.lens_power_id||''}));
+  jeLines=rows.map(r=>({item:v(r.item_type),iq:v(r.item_qty),ia:r.item_type?v(r.item_amount):'',lens:v(r.lens_type),lq:v(r.lens_qty),la:r.lens_type?v(r.lens_amount):'',le:r.lens_eye||'',lpid:r.lens_power_id||'',fcode:r.item_code||'',fp:v(r.item_price),fd:v(r.item_disc),lcode:r.lens_code||'',lp:v(r.lens_price),ld:v(r.lens_disc)}));
   jeRenderGrid();jeStatus();jeHydrate();
   $('jeCopied').hidden=false;$('jeCopied').textContent=`↻ Items loaded from the first entry of this job (${rows[0].entry_date}). Change them only if they differ.`;
 }
@@ -981,7 +982,7 @@ $('jeSave').onclick=async()=>{
     if(!hi&&!hl)return;
     rows.push({...base,
       item_type:hi?l.item.trim():null,item_qty:hi?+l.iq:null,item_amount:hi?n(l.ia):0,
-      lens_type:hl?l.lens.trim():null,lens_qty:hl?+l.lq:null,lens_amount:hl?n(l.la):0,lens_eye:hl?(l.le||null):null,lens_power_id:hl?(+l.lpid||null):null});
+      lens_type:hl?(lensLabel(l)||l.lens.trim()):null,lens_qty:hl?+l.lq:null,lens_amount:hl?n(l.la):0,lens_eye:hl?(l.le||null):null,lens_power_id:hl?(+l.lpid||null):null});
   });
   $('jeSave').disabled=true;
   if(rxAny(jeRx)||jeRxLoaded){
@@ -1021,7 +1022,7 @@ async function loadJeList(){
     g.forEach((r,k)=>{
       const first=k===0;
       body+=`<tr><td>${first?gi:''}</td><td>${first?esc(s.job_no)+(rxSet.has(saleId)?` <button class="g" onclick="viewRx(${saleId})">Rx</button>`:''):''}</td><td>${first?esc(s.salesmen?.name||''):''}</td>`+
-        jePartCells(r.item_type,r.item_qty,r.item_amount)+jePartCells(r.lens_type?(r.lens_type+(r.lens_eye?' '+r.lens_eye:'')+(r.lens_power?' '+fmtP(r.lens_power.sph)+' / '+fmtP(r.lens_power.cyl):'')):null,r.lens_qty,r.lens_amount)+
+        jePartCells(r.item_type,r.item_qty,r.item_amount)+jePartCells(r.lens_type,r.lens_qty,r.lens_amount)+
         `<td>${first?fmt(s.total_amount)+(bad?` <span class="er" title="The saved item amounts no longer match the job total">⚠ items ${fmt(itemsC/100)}</span>`:''):''}</td>`+
         `<td>${first?fmt(s.adv_amount):''}</td><td>${first?fmt(s.bal_amount):''}</td>`+
         `<td>${first?`<button class="g" onclick="editJobItems(${saleId})">Edit</button>`+(isAdmin?` <button class="d" onclick="deleteJobItems(${saleId})">Delete</button>`:''):''}</td></tr>`;
@@ -1066,14 +1067,14 @@ jeRxRender();
 window.editJobItems=async function(saleId){
   const[{data:sale},{data:recs}]=await Promise.all([
     db.from('sales').select('id,job_no,department,total_amount,customer_name').eq('id',saleId).single(),
-    db.from('commission_records').select('id,item_type,item_qty,item_amount,lens_type,lens_qty,lens_amount,commission,extra_commission').eq('sale_id',saleId).order('id')]);
+    db.from('commission_records').select('id,item_code,item_type,item_qty,item_price,item_disc,item_amount,lens_code,lens_type,lens_qty,lens_price,lens_disc,lens_amount,lens_eye,lens_power_id,commission,extra_commission').eq('sale_id',saleId).order('id')]);
   if(!sale||!recs||!recs.length)return alert('Could not load this job’s items.');
   jeEditSale=saleId;jeEditIds=recs.map(r=>r.id);
   jeTotals={[saleId]:n(sale.total_amount)};jeJobInfo={[saleId]:{job_no:sale.job_no,department:sale.department}};
   $('jeJob').innerHTML=`<option value="${saleId}">${esc(sale.job_no)} — ${fmt(sale.total_amount)}${sale.customer_name?' — '+esc(sale.customer_name):''}</option>`;
   $('jeJob').value=String(saleId);$('jeJob').disabled=true;
   const v=x=>x==null?'':String(x);
-  jeLines=recs.map(r=>({item:v(r.item_type),iq:v(r.item_qty),ia:r.item_type?v(r.item_amount):'',lens:v(r.lens_type),lq:v(r.lens_qty),la:r.lens_type?v(r.lens_amount):'',le:r.lens_eye||'',lpid:r.lens_power_id||''}));
+  jeLines=recs.map(r=>({item:v(r.item_type),iq:v(r.item_qty),ia:r.item_type?v(r.item_amount):'',lens:v(r.lens_type),lq:v(r.lens_qty),la:r.lens_type?v(r.lens_amount):'',le:r.lens_eye||'',lpid:r.lens_power_id||'',fcode:r.item_code||'',fp:v(r.item_price),fd:v(r.item_disc),lcode:r.lens_code||'',lp:v(r.lens_price),ld:v(r.lens_disc)}));
   jeRx=rxBlank();jeRxLoaded=false;$('jeCopied').hidden=true;$('jeMsg').textContent='';
   const hasComm=recs.some(r=>n(r.commission)||n(r.extra_commission));
   $('jeEditBar').hidden=false;
@@ -1751,7 +1752,7 @@ function ivSub(s){['S','O','I'].forEach(x=>{$('iv'+x).hidden=x!==s;$('ivNav'+x).
 async function ivLoad(){
   ivSay('ivMsg','Loading…');
   const[it,tr]=await Promise.all([
-    fetchAll(()=>db.from('inv_items').select('id,code,category,sub_category,description').order('id')),
+    fetchAll(()=>db.from('inv_items').select('id,code,category,sub_category,description,sale_price').order('id')),
     fetchAll(()=>db.from('inv_transfers').select('id,from_branch,to_branch,transfer_date,status,received_date,inv_transfer_lines(stage,sr,item_id,qty,job_no)').order('id',{ascending:false}))]);
   const err=it.error||tr.error;
   if(err)return ivSay('ivMsg','Could not load inventory: '+err.message+' (Has inventory_setup.sql been run in Supabase?)',true);
@@ -1779,17 +1780,17 @@ function ivStockRows(){
 }
 function ivRenderStock(){
   const rows=ivStockRows(),wh=ivAdmin()&&!$('ivLoc').value;
-  $('ivStockList').innerHTML=rows.length?'<table><tr><th>Code</th><th>Category</th><th>Sub category</th><th>Description</th><th>Stock</th>'+(ivAdmin()?'<th>Action</th>':'')+'</tr>'+
-    rows.slice(0,500).map(i=>`<tr><td>${esc(i.code)}</td><td>${i.category}</td><td>${esc(i.sub_category)}</td><td style="text-align:left">${esc(i.description)}</td><td>${ivStock.get(i.id)||0}</td>`+
+  $('ivStockList').innerHTML=rows.length?'<table><tr><th>Code</th><th>Category</th><th>Sub category</th><th>Description</th><th>Sale price</th><th>Stock</th>'+(ivAdmin()?'<th>Action</th>':'')+'</tr>'+
+    rows.slice(0,500).map(i=>`<tr><td>${esc(i.code)}</td><td>${i.category}</td><td>${esc(i.sub_category)}</td><td style="text-align:left">${esc(i.description)}</td><td>${fmt(i.sale_price||0)}</td><td>${ivStock.get(i.id)||0}</td>`+
       (ivAdmin()?`<td style="white-space:nowrap"><button class="g" onclick="ivEdit(${i.id})">Edit</button> ${wh?`<button class="g" onclick="ivAddQty(${i.id})">Receive qty</button>`:''}</td>`:'')+'</tr>').join('')+'</table>'+
     (rows.length>500?`<p style="color:var(--mu)">Showing 500 of ${rows.length}. Search to narrow the list; exports include all.</p>`:'')
     :'<p style="color:var(--mu)">No items found.</p>';
 }
 function ivResetForm(){
-  ivEditId=null;$('ivFormTitle').textContent='Create item';$('ivSave').textContent='Create item';$('ivCancelEdit').hidden=true;
+  ivEditId=null;$('ivPrice').value='';$('ivFormTitle').textContent='Create item';$('ivSave').textContent='Create item';$('ivCancelEdit').hidden=true;
   $('ivCat').disabled=false;$('ivQtyBox').hidden=$('ivCodeBox').hidden=false;$('ivDesc').value=$('ivCode').value='';$('ivQty').value=0;
 }
-window.ivEdit=id=>{const i=ivById.get(id);if(!i)return;ivEditId=id;
+window.ivEdit=id=>{const i=ivById.get(id);if(!i)return;ivEditId=id;$('ivPrice').value=i.sale_price??'';
   $('ivFormTitle').textContent='Edit item '+i.code;$('ivSave').textContent='Save changes';$('ivCancelEdit').hidden=false;
   $('ivCat').value=i.category;$('ivCat').disabled=true;$('ivSub').value=i.sub_category;$('ivDesc').value=i.description;
   $('ivQtyBox').hidden=$('ivCodeBox').hidden=true;$('ivSaveMsg').textContent='';$('ivNewCard').scrollIntoView()};
@@ -1810,6 +1811,7 @@ $('ivSave').onclick=async()=>{
     :await db.rpc('inv_create_item',{p_category:$('ivCat').value,p_sub:$('ivSub').value,p_desc:desc,p_qty:qty,p_code:$('ivCode').value||null});
   $('ivSave').disabled=false;
   if(error)return ivSay('ivSaveMsg',error.message,true);
+  {const code=editing?ivById.get(editing)?.code:data;if(code&&$('ivPrice').value!=='')await db.from('inv_items').update({sale_price:n($('ivPrice').value)}).eq('code',code);}
   ivResetForm();ivSay('ivSaveMsg',editing?'Item updated ✔':`Item created ✔ Code: ${data}`);ivLoad();
 };
 $('ivCancelEdit').onclick=()=>{ivResetForm();$('ivSaveMsg').textContent=''};
@@ -2177,7 +2179,7 @@ window.jeSetPow=(i,f,v)=>{
 window.jePickCyl=(i,pid)=>{jeLines[i].lpid=pid?+pid:'';jeStatus()};
 function jeAddPowerCells(){
   document.querySelectorAll('#jeGrid tr').forEach((tr,idx)=>{
-    if(idx===0){tr.insertAdjacentHTML('beforeend','<th>Eye</th><th>Sphere</th><th>Cylinder (stock)</th>');return}
+    if(idx===0){tr.insertAdjacentHTML('beforeend','<th>Eye</th><th>Sphere</th><th>Cylinder (stock)</th><th>Lens label</th>');return}
     const i=idx-1,l=jeLines[i];if(!l)return;
     const pw=l.litem?(JE_POW[l.litem]||[]):[];
     const sphs=[...new Set(pw.map(p=>p.sph))].sort((a,b)=>b-a);
@@ -2186,11 +2188,12 @@ function jeAddPowerCells(){
     const eye=`<td><select onchange="jeSetPow(${i},'le',this.value)"><option value="">—</option><option value="R"${l.le==='R'?' selected':''}>R</option><option value="L"${l.le==='L'?' selected':''}>L</option></select></td>`;
     const sph=`<td><select ${sphs.length?'':'disabled'} onchange="jeSetPow(${i},'lsph',this.value)"><option value="">${l.litem?'choose':'pick lens'}</option>${sphs.map(s=>`<option value="${s}"${hasSph&&Number(l.lsph)===s?' selected':''}>${fmtP(s)}</option>`).join('')}</select></td>`;
     const cyl=`<td><select ${cyls.length?'':'disabled'} onchange="jePickCyl(${i},this.value)"><option value="">${hasSph?'choose':'pick sphere'}</option>${cyls.map(p=>`<option value="${p.id}"${String(l.lpid)===String(p.id)?' selected':''}>${fmtP(p.cyl)} · stock ${p.qty}</option>`).join('')}</select></td>`;
-    tr.insertAdjacentHTML('beforeend',eye+sph+cyl);
+    tr.insertAdjacentHTML('beforeend',eye+sph+cyl+`<td style="text-align:left;white-space:nowrap"><b>${esc(lensLabel(l))}</b></td>`);
   });
 }
 // For a saved job: find each lens line's item from its power, then load the lists
 async function jeHydrate(){
+  if(!JE_OL.length)await jeLoadOL();
   const need=jeLines.filter(l=>l.lpid&&!l.litem);
   if(need.length){
     const{data}=await db.from('lens_powers').select('id,item_id,sph,cyl').in('id',need.map(l=>+l.lpid));
@@ -2200,4 +2203,165 @@ async function jeHydrate(){
   await Promise.all(items.map(jeEnsurePowers));
   jeRenderGrid();jeStatus();
 }
+
+// Lens label as printed and stored: item code, description, sphere, cylinder (e.g. 314 HC -0.25-0.25)
+const sgn=v=>{const x=Number(v);return (x>0?'+':'')+x.toFixed(2)};
+function lensLabel(l){
+  if(!l||!l.litem||!l.lpid)return '';
+  const it=JE_OL.find(x=>String(x.id)===String(l.litem));
+  const p=(JE_POW[l.litem]||[]).find(x=>String(x.id)===String(l.lpid));
+  if(!it||!p)return '';
+  return `${it.code} ${String(it.description||'').trim()} ${sgn(p.sph)}${sgn(p.cyl)}`;
+}
+
+// ---- Job Entry: code, description, price, discount and amount on both parts ----
+let JE_CODES=[],JE_CODES_ASKED=false;
+const jeFrameUsed=l=>!!(String(l.item||'').trim()||String(l.fcode||'').trim()||String(l.iq||'').trim()||String(l.fp||'').trim());
+const jeLensUsed=l=>!!(String(l.lens||'').trim()||String(l.lcode||'').trim()||String(l.lq||'').trim()||String(l.lp||'').trim());
+const jeAmtC=(q,p,d)=>Math.round(n(q)*n(p)*100)-Math.round(n(d)*100);
+jeBlank=()=>({fcode:'',item:'',iq:'',fp:'',fd:'',lcode:'',lens:'',lq:'',lp:'',ld:'',le:'',lsph:'',lpid:'',litem:null});
+async function jeLoadCodes(){
+  const{data}=await db.from('inv_items').select('id,code,description,category,sale_price').order('code');
+  JE_CODES=data||[];
+  const dl=document.getElementById('jeCodes');
+  if(dl)dl.innerHTML=JE_CODES.map(x=>`<option value="${esc(x.code)}">${esc(x.description)}</option>`).join('');
+}
+jeRenderGrid=function(){
+  if(!JE_CODES.length&&!JE_CODES_ASKED){JE_CODES_ASKED=true;jeLoadCodes()}
+  const txt=(i,f,v,w,extra='')=>`<input ${extra} style="width:${w}px" value="${esc(v??'')}" oninput="jeSet(${i},'${f}',this.value)">`;
+  const codeIn=(i,f,v,part)=>`<input list="jeCodes" style="width:110px" value="${esc(v??'')}" oninput="jeSet(${i},'${f}',this.value)" onchange="jeCodeLookup(${i},'${part}',this.value)">`;
+  const head='<tr><th>#</th><th>Code</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th>Code</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th>Eye</th><th>Sphere</th><th>Cylinder (stock)</th><th>Lens label</th><th></th></tr>';
+  const rows=jeLines.map((l,i)=>{
+    const fa=jeAmtC(l.iq,l.fp,l.fd)/100,la=jeAmtC(l.lq,l.lp,l.ld)/100;
+    const pw=l.litem?(JE_POW[l.litem]||[]):[];
+    const sphs=[...new Set(pw.map(p=>p.sph))].sort((a,b)=>b-a);
+    const hasSph=l.lsph!==''&&l.lsph!==undefined;
+    const cyls=pw.filter(p=>hasSph&&p.sph===Number(l.lsph)).sort((a,b)=>b.cyl-a.cyl);
+    return `<tr><td>${i+1}</td>`+
+      `<td>${codeIn(i,'fcode',l.fcode,'f')}</td>`+
+      `<td>${txt(i,'item',l.item,170)}</td>`+
+      `<td>${txt(i,'iq',l.iq,60,'type="number" step="1"')}</td>`+
+      `<td>${txt(i,'fp',l.fp,80,'type="number" step="any"')}</td>`+
+      `<td>${txt(i,'fd',l.fd,80,'type="number" step="any"')}</td>`+
+      `<td style="text-align:right" id="jeAmtF${i}">${jeFrameUsed(l)?fmt(fa):''}</td>`+
+      `<td>${codeIn(i,'lcode',l.lcode,'l')}</td>`+
+      `<td>${txt(i,'lens',l.lens,170)}</td>`+
+      `<td>${txt(i,'lq',l.lq,60,'type="number" step="1"')}</td>`+
+      `<td>${txt(i,'lp',l.lp,80,'type="number" step="any"')}</td>`+
+      `<td>${txt(i,'ld',l.ld,80,'type="number" step="any"')}</td>`+
+      `<td style="text-align:right" id="jeAmtL${i}">${jeLensUsed(l)?fmt(la):''}</td>`+
+      `<td><select onchange="jeSetPow(${i},'le',this.value)"><option value="">—</option><option value="R"${l.le==='R'?' selected':''}>R</option><option value="L"${l.le==='L'?' selected':''}>L</option></select></td>`+
+      `<td><select ${sphs.length?'':'disabled'} onchange="jeSetPow(${i},'lsph',this.value)"><option value="">${l.litem?'choose':'pick lens'}</option>${sphs.map(s=>`<option value="${s}"${hasSph&&Number(l.lsph)===s?' selected':''}>${fmtP(s)}</option>`).join('')}</select></td>`+
+      `<td><select ${cyls.length?'':'disabled'} onchange="jePickCyl(${i},this.value)"><option value="">${hasSph?'choose':'pick sphere'}</option>${cyls.map(p=>`<option value="${p.id}"${String(l.lpid)===String(p.id)?' selected':''}>${fmtP(p.cyl)} · stock ${p.qty}</option>`).join('')}</select></td>`+
+      `<td style="text-align:left;white-space:nowrap"><b>${esc(lensLabel(l))}</b></td>`+
+      `<td>${jeLines.length>1?`<button class="g" onclick="jeRemove(${i})">✕</button>`:''}</td></tr>`;
+  }).join('');
+  $('jeGrid').innerHTML=`<datalist id="jeCodes">${JE_CODES.map(x=>`<option value="${esc(x.code)}">${esc(x.description)}</option>`).join('')}</datalist><table>${head}${rows}</table>`;
+  jeStatus();
+};
+// typing: update the amount cells in place, so the cursor stays where it is
+function jeSet(i,f,v){
+  const l=jeLines[i];l[f]=v;
+  if(f==='lens')jeMatchLens(i,v);
+  const fa=document.getElementById('jeAmtF'+i),la=document.getElementById('jeAmtL'+i);
+  if(fa&&['iq','fp','fd','item','fcode'].includes(f))fa.textContent=jeFrameUsed(l)?fmt(jeAmtC(l.iq,l.fp,l.fd)/100):'';
+  if(la&&['lq','lp','ld','lens','lcode'].includes(f))la.textContent=jeLensUsed(l)?fmt(jeAmtC(l.lq,l.lp,l.ld)/100):'';
+  jeStatus();
+}
+// a code typed in: fill the description and the sale price from inventory
+window.jeCodeLookup=async(i,part,code)=>{
+  const c=String(code||'').trim().toUpperCase();if(!c)return;
+  if(!JE_CODES.length)await jeLoadCodes();
+  const it=JE_CODES.find(x=>String(x.code).toUpperCase()===c);
+  if(!it){alert('Code '+c+' is not in inventory');return}
+  const l=jeLines[i];
+  if(part==='f'){l.fcode=it.code;l.item=it.description;if(!n(l.fp))l.fp=it.sale_price||0}
+  else{
+    l.lcode=it.code;l.lens=it.description;if(!n(l.lp))l.lp=it.sale_price||0;
+    if(it.category==='OL'){if(!JE_OL.length)await jeLoadOL();l.litem=it.id;l.lsph='';l.lpid='';await jeEnsurePowers(it.id)}
+  }
+  jeRenderGrid();
+};
+jeCheck=function(){
+  const id=$('jeJob').value;
+  if(!id||!(id in jeTotals))return{none:true,reason:''};
+  const jobTotal=jeTotals[id];let sum=0,used=0,reason='';
+  jeLines.forEach((l,i)=>{
+    if(jeFrameUsed(l)){used++;sum+=jeAmtC(l.iq,l.fp,l.fd);
+      if(!reason){
+        if(!String(l.item||'').trim()&&!String(l.fcode||'').trim())reason=`Row ${i+1}: enter the frame/SG/C.lens code or description`;
+        else if(String(l.iq||'').trim()===''||!Number.isInteger(n(l.iq)))reason=`Row ${i+1}: enter a whole quantity (0, 1 or negative) for the frame`;
+      }}
+    if(jeLensUsed(l)){used++;sum+=jeAmtC(l.lq,l.lp,l.ld);
+      if(!reason){
+        if(!String(l.lens||'').trim()&&!String(l.lcode||'').trim())reason=`Row ${i+1}: enter the lens code or description`;
+        else if(String(l.lq||'').trim()===''||!Number.isInteger(n(l.lq)))reason=`Row ${i+1}: enter a whole quantity (0, 1 or negative) for the lens`;
+        else if(!l.lpid||!l.le)reason=`Row ${i+1}: choose the eye (R or L), the sphere and the cylinder for the lens`;
+      }}
+  });
+  if(!used)reason='Add at least one item';
+  const diff=jeCents(jobTotal)-sum;
+  if(!reason&&diff!==0)reason='The item amounts must add up to the job total before this can be saved';
+  if(!reason)reason=jeRxProblem();
+  return{none:false,reason,sum,jobTotal,diff,used};
+};
+$('jeSave').onclick=async()=>{
+  const c=jeCheck();if(c.none||c.reason)return;
+  const base={sale_id:+$('jeJob').value,branch_id:+$('jeBranch').value,entry_date:$('jeDate').value},rows=[];
+  jeLines.forEach(l=>{
+    const hf=jeFrameUsed(l),hl=jeLensUsed(l);
+    if(!hf&&!hl)return;
+    rows.push({...base,
+      item_code:hf?(String(l.fcode||'').trim()||null):null,item_type:hf?String(l.item||'').trim():null,
+      item_qty:hf?+l.iq:null,item_price:hf?n(l.fp):0,item_disc:hf?n(l.fd):0,item_amount:hf?jeAmtC(l.iq,l.fp,l.fd)/100:0,
+      lens_code:hl?(String(l.lcode||'').trim()||null):null,lens_type:hl?(lensLabel(l)||String(l.lens||'').trim()):null,
+      lens_qty:hl?+l.lq:null,lens_price:hl?n(l.lp):0,lens_disc:hl?n(l.ld):0,lens_amount:hl?jeAmtC(l.lq,l.lp,l.ld)/100:0,
+      lens_eye:hl?(l.le||null):null,lens_power_id:hl?(+l.lpid||null):null});
+  });
+  $('jeSave').disabled=true;
+  if(rxAny(jeRx)||jeRxLoaded){
+    const{error:rxErr}=await db.from('job_prescriptions').upsert({...base,rx:jeRxClean()});
+    if(rxErr){$('jeMsg').className='er';$('jeMsg').textContent='Prescription not saved: '+rxErr.message;jeStatus();return}
+  }
+  let error=null;const wasEdit=!!jeEditSale;
+  if(wasEdit){
+    for(let i=0;i<rows.length&&!error;i++){
+      if(i<jeEditIds.length){
+        const{sale_id,branch_id,entry_date,...f}=rows[i];
+        const{data:u,error:e}=await db.from('commission_records').update(f).eq('id',jeEditIds[i]).select('id');
+        error=e||(!u||!u.length?{message:'You are not allowed to change this job’s items.'}:null);
+      }else{const{error:e}=await db.from('commission_records').insert(rows[i]);error=e}
+    }
+    if(!error&&jeEditIds.length>rows.length){const{error:e}=await db.from('commission_records').delete().in('id',jeEditIds.slice(rows.length));error=e}
+  }else error=(await db.from('commission_records').insert(rows)).error;
+  $('jeMsg').className=error?'er':'ok';
+  $('jeMsg').textContent=error?error.message:(wasEdit?'Updated ✔':`Saved ✔ (${rows.length} row${rows.length>1?'s':''})`);
+  if(error){jeStatus();return}
+  jeLines=[jeBlank()];jeRx=rxBlank();jeRxLoaded=false;await loadJeJobs();loadJeList();
+};
+loadJeList=async function(){
+  const bId=$('jeBranch').value,dt=$('jeDate').value;
+  const[{data},{data:rxs}]=await Promise.all([
+    db.from('commission_records').select('id,sale_id,item_code,item_type,item_qty,item_price,item_disc,item_amount,lens_code,lens_type,lens_qty,lens_price,lens_disc,lens_amount,sales(job_no,total_amount,adv_amount,bal_amount,salesmen(name))').eq('branch_id',bId).eq('entry_date',dt).order('id'),
+    db.from('job_prescriptions').select('sale_id,rx').eq('branch_id',bId).eq('entry_date',dt)]);
+  const rxSet=new Set((rxs||[]).filter(r=>rxAny(r.rx)).map(r=>r.sale_id));
+  const rows=(data||[]).filter(r=>r.sales),isAdmin=me?.role==='admin';
+  if(!rows.length)return $('jeList').innerHTML='<p style="color:var(--mu)">No job entry rows for this date yet.</p>';
+  const groups=new Map();rows.forEach(r=>{const g=groups.get(r.sale_id)||[];g.push(r);groups.set(r.sale_id,g)});
+  let body='',gi=0;
+  groups.forEach((g,saleId)=>{
+    gi++;const s=g[0].sales,itemsC=g.reduce((t,r)=>t+jeCents(r.item_amount)+jeCents(r.lens_amount),0),bad=itemsC!==jeCents(s.total_amount);
+    g.forEach((r,k)=>{
+      const first=k===0,hf=!!(r.item_type||r.item_code),hl=!!(r.lens_type||r.lens_code);
+      body+=`<tr><td>${first?gi:''}</td><td>${first?esc(s.job_no)+(rxSet.has(saleId)?` <button class="g" onclick="viewRx(${saleId})">Rx</button>`:''):''}</td><td>${first?esc(s.salesmen?.name||''):''}</td>`+
+        `<td>${hf?esc(r.item_code||''):''}</td><td>${esc(r.item_type||'')}</td><td>${hf?(r.item_qty??''):''}</td><td>${hf?fmt(r.item_price):''}</td><td>${hf?fmt(r.item_disc):''}</td><td>${hf?fmt(r.item_amount):''}</td>`+
+        `<td>${hl?esc(r.lens_code||''):''}</td><td>${esc(r.lens_type||'')}</td><td>${hl?(r.lens_qty??''):''}</td><td>${hl?fmt(r.lens_price):''}</td><td>${hl?fmt(r.lens_disc):''}</td><td>${hl?fmt(r.lens_amount):''}</td>`+
+        `<td>${first?fmt(s.total_amount)+(bad?` <span class="er" title="The saved amounts no longer match the job total">⚠ items ${fmt(itemsC/100)}</span>`:''):''}</td>`+
+        `<td>${first?fmt(s.adv_amount):''}</td><td>${first?fmt(s.bal_amount):''}</td>`+
+        `<td>${first?`<button class="g" onclick="editJobItems(${saleId})">Edit</button>`+(isAdmin?` <button class="d" onclick="deleteJobItems(${saleId})">Delete</button>`:''):''}</td></tr>`;
+    });
+  });
+  $('jeList').innerHTML=`<table class="t"><tr><th>#</th><th>Job#</th><th>Salesman</th><th>Code</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Code</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Total</th><th>Adv</th><th>Bal</th><th></th></tr>${body}</table>`;
+};
+jeLines=[jeBlank()];
 </script></main></body></html>
