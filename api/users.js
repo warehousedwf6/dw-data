@@ -24,6 +24,19 @@ async function authAdmin(path, method, body) {
   return j;
 }
 
+// Finds an existing login by email (the admin API lists users page by page)
+async function findAuthUser(email) {
+  for (let page = 1; page <= 50; page++) {
+    const r = await fetch(URL_ + '/auth/v1/admin/users?page=' + page + '&per_page=200', { headers: hdr(SERVICE) });
+    const j = await r.json();
+    const list = j.users || [];
+    const hit = list.find(u => (u.email || '').toLowerCase() === email.toLowerCase());
+    if (hit) return hit;
+    if (list.length < 200) break;
+  }
+  return null;
+}
+
 async function requireAdmin(req) {
   const tok = String(req.headers.authorization || '').replace(/^Bearer /, '');
   if (!tok) throw fail(401, 'Sign in first');
@@ -63,11 +76,16 @@ const actions = {
       optometristId = o[0].id;
     }
 
-    let user;
-    try {
-      user = await authAdmin('users', 'POST', { email: mobile + '@' + DOMAIN, password: b.password, email_confirm: true });
-    } catch (e) {
-      throw fail(400, /already/i.test(e.message) ? 'A login already exists for this mobile number' : e.message);
+    const email = mobile + '@' + DOMAIN;
+    let user = await findAuthUser(email);
+    const created = !user;
+    if (user) {
+      // A login already exists (for example, one made earlier in the dashboard): attach the access record and set the password
+      const access = await rest('user_access?user_id=eq.' + user.id + '&select=user_id');
+      if (access.length) throw fail(400, 'This mobile number already has an access record. Use the Logins list to change it.');
+      await authAdmin('users/' + user.id, 'PUT', { password: b.password, email_confirm: true });
+    } else {
+      user = await authAdmin('users', 'POST', { email, password: b.password, email_confirm: true });
     }
 
     try {
@@ -89,7 +107,8 @@ const actions = {
       }
       // optometrist and staff receive the full module set from the database trigger
     } catch (e) {
-      await authAdmin('users/' + user.id, 'DELETE').catch(() => {}); // never leave a half-made login
+      // only remove a login this call created; never delete a login that already existed
+      if (created) await authAdmin('users/' + user.id, 'DELETE').catch(() => {});
       throw e;
     }
     return { mobile, password: b.password };
