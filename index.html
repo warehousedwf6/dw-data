@@ -285,6 +285,27 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
 
     <div id="ivS">
       <div id="ivGroupTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="g" data-g="FR">Frames / Sunglasses</button><button class="g" data-g="LENS">Lenses (OL / CL)</button><button class="g" data-g="SOL">Solution</button><button class="g" data-g="SER">Service</button><button class="g" data-g="HA">Hearing aid</button></div>
+      <div class="card" id="frameForm" hidden><h2>Create frame / sunglass item</h2>
+        <div class="grid">
+          <div><label>Category</label><select id="fCat"><option value="FR">FR — Frames</option><option value="SG">SG — Sunglasses</option></select></div>
+          <div><label>Type</label><input id="fType" list="dl_type"></div>
+          <div><label>Gender</label><input id="fGender" list="dl_gender"></div>
+          <div><label>Rim type</label><input id="fRim" list="dl_rim_type"></div>
+          <div><label>Brand</label><input id="fBrand" list="dl_brand"></div>
+          <div><label>Model</label><input id="fModel"></div>
+          <div><label>Rim colour</label><input id="fRimC" list="dl_rim_color"></div>
+          <div><label>Side colour</label><input id="fSideC" list="dl_side_color"></div>
+          <div id="fLensBox" hidden><label>Lens colour (sunglasses)</label><input id="fLensC" list="dl_lens_color"></div>
+          <div><label>Shape</label><input id="fShape" list="dl_shape"></div>
+          <div><label>Sale price</label><input id="fPrice" type="number" step="1" min="0"></div>
+          <div><label>Qty received</label><input id="fQty" type="number" min="0" step="1" value="0"></div>
+        </div>
+        <p style="font-size:13px;margin:8px 0"><b>Sub category:</b> <span id="fSub">—</span> &nbsp; <b>Price code:</b> <span id="fPc">—</span> &nbsp; <b>Code:</b> generated on save</p>
+        <button id="fSave">Create item</button> <span id="fMsg"></span>
+        <datalist id="dl_type"></datalist><datalist id="dl_gender"></datalist><datalist id="dl_rim_type"></datalist>
+        <datalist id="dl_brand"></datalist><datalist id="dl_rim_color"></datalist><datalist id="dl_side_color"></datalist>
+        <datalist id="dl_lens_color"></datalist><datalist id="dl_shape"></datalist>
+      </div>
       <div class="card" id="ivNewCard"><h2 id="ivFormTitle">Create item</h2>
         <div class="grid">
           <div><label>Category</label><select id="ivCat"></select></div>
@@ -2389,4 +2410,50 @@ function ivSetGroup(g){
   document.querySelectorAll('#ivGroupTabs button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
 }
 document.querySelectorAll('#ivGroupTabs button').forEach(b=>b.onclick=()=>ivSetGroup(b.dataset.g));
+
+// ---- Frames and sunglasses: codes, sub category, price code, attribute lists ----
+ivSetGroup=function(g){
+  const grp=IV_GROUPS[g];if(!grp)return;
+  IV_GROUP_CUR=g;
+  const frames=g==='FR';
+  $('ivNewCard').hidden=!ivAdmin()||frames;
+  $('frameForm').hidden=!ivAdmin()||!frames;
+  if(frames){fLoadAttrs();fPreview()}
+  else{
+    $('ivCat').innerHTML=grp.cats.map(k=>`<option value="${k}">${k} — ${IV_CAT[k]}</option>`).join('');
+    $('ivFormTitle').textContent='Create item — '+grp.label;
+  }
+  document.querySelectorAll('#ivGroupTabs button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
+};
+async function fLoadAttrs(){
+  const{data}=await db.from('item_attr').select('kind,value').order('value');
+  const kinds={type:'dl_type',gender:'dl_gender',rim_type:'dl_rim_type',brand:'dl_brand',rim_color:'dl_rim_color',side_color:'dl_side_color',lens_color:'dl_lens_color',shape:'dl_shape'};
+  Object.entries(kinds).forEach(([k,id])=>{const el=$(id);if(el)el.innerHTML=(data||[]).filter(x=>x.kind===k).map(x=>`<option value="${esc(x.value)}">`).join('')});
+}
+const PC_MAP={0:'A',1:'Z',2:'W',3:'T',4:'Q',5:'N',6:'K',7:'H',8:'E',9:'B'};
+const priceCodeJS=v=>String(Math.floor(Number(v)||0)).split('').map(d=>PC_MAP[d]).join('');
+function fPreview(){
+  const cat=$('fCat').value;
+  $('fSub').textContent=cat+$('fType').value.trim()+$('fGender').value.trim()+$('fRim').value.trim()||'—';
+  $('fPc').textContent=$('fPrice').value===''?'—':priceCodeJS($('fPrice').value);
+  $('fLensBox').hidden=cat!=='SG';
+}
+['fCat','fType','fGender','fRim','fPrice'].forEach(i=>$(i).addEventListener('input',fPreview));
+$('fCat').addEventListener('change',fPreview);
+$('fSave').onclick=async()=>{
+  const m=$('fMsg');m.className='er';m.textContent='';
+  const cat=$('fCat').value;
+  const f={gender:$('fGender').value.trim(),type:$('fType').value.trim(),rim_type:$('fRim').value.trim(),brand:$('fBrand').value.trim(),
+    model:$('fModel').value.trim(),rim_color:$('fRimC').value.trim(),side_color:$('fSideC').value.trim(),
+    lens_color:cat==='SG'?$('fLensC').value.trim():'',shape:$('fShape').value.trim(),sale_price:$('fPrice').value.trim()};
+  if(!f.type||!f.brand||f.sale_price==='')return m.textContent='Enter type, brand and sale price.';
+  if(cat==='SG'&&!f.lens_color)return m.textContent='Enter the lens colour for sunglasses.';
+  $('fSave').disabled=true;
+  const{data,error}=await db.rpc('inv_create_frame',{p_cat:cat,p_f:f,p_qty:+$('fQty').value||0});
+  $('fSave').disabled=false;
+  if(error)return m.textContent=error.message;
+  m.className='ok';m.textContent=`Created ${data}.`;
+  ['fGender','fType','fRim','fBrand','fModel','fRimC','fSideC','fLensC','fShape','fPrice'].forEach(i=>$(i).value='');
+  $('fQty').value=0;fPreview();fLoadAttrs();ivLoad();
+};
 </script></main></body></html>
