@@ -2351,14 +2351,14 @@ loadJeList=async function(){
     g.forEach((r,k)=>{
       const first=k===0,hf=!!(r.item_type||r.item_code),hl=!!(r.lens_type||r.lens_code);
       body+=`<tr><td>${first?gi:''}</td><td>${first?esc(s.job_no)+(rxSet.has(saleId)?` <button class="g" onclick="viewRx(${saleId})">Rx</button>`:''):''}</td><td>${first?esc(s.salesmen?.name||''):''}</td>`+
-        `<td>${hf?esc(r.item_code||''):''}</td><td>${esc(r.item_type||'')}</td><td>${hf?(r.item_qty??''):''}</td><td>${hf?fmt(r.item_price):''}</td><td>${hf?fmt(r.item_disc):''}</td><td>${hf?fmt(r.item_amount):''}</td>`+
-        `<td>${hl?esc(r.lens_code||''):''}</td><td>${esc(r.lens_type||'')}</td><td>${hl?(r.lens_qty??''):''}</td><td>${hl?fmt(r.lens_price):''}</td><td>${hl?fmt(r.lens_disc):''}</td><td>${hl?fmt(r.lens_amount):''}</td>`+
+        `<td>${hf?esc([r.item_code,r.item_type].filter(Boolean).join(' ')):''}</td><td>${hf?(r.item_qty??''):''}</td><td>${hf?fmt(r.item_price):''}</td><td>${hf?fmt(r.item_disc):''}</td><td>${hf?fmt(r.item_amount):''}</td>`+
+        `<td>${hl?esc([r.lens_code,r.lens_type].filter(Boolean).join(' ')):''}</td><td>${hl?(r.lens_qty??''):''}</td><td>${hl?fmt(r.lens_price):''}</td><td>${hl?fmt(r.lens_disc):''}</td><td>${hl?fmt(r.lens_amount):''}</td>`+
         `<td>${first?fmt(s.total_amount)+(bad?` <span class="er" title="The saved amounts no longer match the job total">⚠ items ${fmt(itemsC/100)}</span>`:''):''}</td>`+
         `<td>${first?fmt(s.adv_amount):''}</td><td>${first?fmt(s.bal_amount):''}</td>`+
         `<td>${first?`<button class="g" onclick="editJobItems(${saleId})">Edit</button>`+(isAdmin?` <button class="d" onclick="deleteJobItems(${saleId})">Delete</button>`:''):''}</td></tr>`;
     });
   });
-  $('jeList').innerHTML=`<table class="t"><tr><th>#</th><th>Job#</th><th>Salesman</th><th>Code</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Code</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Total</th><th>Adv</th><th>Bal</th><th></th></tr>${body}</table>`;
+  $('jeList').innerHTML=`<table class="t"><tr><th>#</th><th>Job#</th><th>Salesman</th><th>Frame/SG/C.Lens (code and description)</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Ophthalmic Lens/SER (code and description)</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Total</th><th>Adv</th><th>Bal</th><th></th></tr>${body}</table>`;
 };
 jeLines=[jeBlank()];
 
