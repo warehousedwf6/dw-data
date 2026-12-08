@@ -319,6 +319,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
           <div><label>Search code / description</label><input id="ivSearch"></div>
         </div>
         <p><button class="g" id="ivStockPrint">Print / PDF</button> <button class="g" id="ivStockCsv">CSV</button> <button class="g" id="ivStockXls">Excel</button></p>
+        <input id="ivQ" placeholder="Search: code, item, category or name (several words all must match)" style="width:100%;margin-bottom:8px">
         <div class="wrap" id="ivStockList"></div>
       </div>
     </div>
@@ -1775,8 +1776,13 @@ async function ivLoadStock(){
   ivRenderStock();
 }
 function ivStockRows(){
-  const c=$('ivFCat').value,q=$('ivSearch').value.trim().toLowerCase();
-  return ivItems.filter(i=>(!c||i.category===c)&&(!q||(i.code+' '+i.description+' '+i.sub_category).toLowerCase().includes(q)));
+  const c=$('ivFCat').value,q=$('ivQ').value.trim().toLowerCase();
+  return ivItems.filter(i=>{
+    if(c&&i.category!==c)return false;
+    if(!q)return true;
+    const hay=[i.code,i.description,i.sub_category,i.category,IV_CAT[i.category]||''].join(' ').toLowerCase();
+    return q.split(/\s+/).every(w=>hay.includes(w));
+  });
 }
 function ivRenderStock(){
   const rows=ivStockRows(),wh=ivAdmin()&&!$('ivLoc').value;
@@ -2368,4 +2374,6 @@ function jeFillCodeLists(){
   if(f)f.innerHTML=opt(JE_CODES.filter(x=>JE_FRAME_CATS.includes(x.category)));
   if(l)l.innerHTML=opt(JE_CODES.filter(x=>JE_LENS_CATS.includes(x.category)));
 }
+
+$('ivQ').oninput=ivRenderStock;
 </script></main></body></html>
