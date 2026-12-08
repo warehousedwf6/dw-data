@@ -2223,13 +2223,12 @@ jeBlank=()=>({fcode:'',item:'',iq:'',fp:'',fd:'',lcode:'',lens:'',lq:'',lp:'',ld
 async function jeLoadCodes(){
   const{data}=await db.from('inv_items').select('id,code,description,category,sale_price').order('code');
   JE_CODES=data||[];
-  const dl=document.getElementById('jeCodes');
-  if(dl)dl.innerHTML=JE_CODES.map(x=>`<option value="${esc(x.code)}">${esc(x.description)}</option>`).join('');
+  jeFillCodeLists();
 }
 jeRenderGrid=function(){
   if(!JE_CODES.length&&!JE_CODES_ASKED){JE_CODES_ASKED=true;jeLoadCodes()}
   const txt=(i,f,v,w,extra='')=>`<input ${extra} style="width:${w}px" value="${esc(v??'')}" oninput="jeSet(${i},'${f}',this.value)">`;
-  const codeIn=(i,f,v,part)=>`<input list="jeCodes" style="width:110px" value="${esc(v??'')}" oninput="jeSet(${i},'${f}',this.value)" onchange="jeCodeLookup(${i},'${part}',this.value)">`;
+  const codeIn=(i,f,v,part)=>`<input list="${part==='f'?'jeCodesF':'jeCodesL'}" style="width:110px" value="${esc(v??'')}" oninput="jeSet(${i},'${f}',this.value)" onchange="jeCodeLookup(${i},'${part}',this.value)">`;
   const head='<tr><th>#</th><th>Code</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th>Code</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th></th></tr>';
   const rows=jeLines.map((l,i)=>{
     const fa=jeAmtC(l.iq,l.fp,l.fd)/100,la=jeAmtC(l.lq,l.lp,l.ld)/100;
@@ -2252,7 +2251,8 @@ jeRenderGrid=function(){
       `<td style="text-align:right" id="jeAmtL${i}">${jeLensUsed(l)?fmt(la):''}</td>`+
       `<td>${jeLines.length>1?`<button class="g" onclick="jeRemove(${i})">✕</button>`:''}</td></tr>`;
   }).join('');
-  $('jeGrid').innerHTML=`<datalist id="jeCodes">${JE_CODES.map(x=>`<option value="${esc(x.code)}">${esc(x.description)}</option>`).join('')}</datalist><table>${head}${rows}</table>`;
+  $('jeGrid').innerHTML=`<datalist id="jeCodesF"></datalist><datalist id="jeCodesL"></datalist><table>${head}${rows}</table>`;
+  jeFillCodeLists();
   jeStatus();
 };
 // typing: update the amount cells in place, so the cursor stays where it is
@@ -2270,12 +2270,11 @@ window.jeCodeLookup=async(i,part,code)=>{
   if(!JE_CODES.length)await jeLoadCodes();
   const it=JE_CODES.find(x=>String(x.code).toUpperCase()===c);
   if(!it){alert('Code '+c+' is not in inventory');return}
+  const allowed=part==='f'?JE_FRAME_CATS:JE_LENS_CATS;
+  if(!allowed.includes(it.category)){alert(`${c} is a ${it.category} item. ${part==='f'?'Frame/SG/CL':'Ophthalmic Lens/SER'} accepts only ${allowed.join(', ')}.`);return}
   const l=jeLines[i];
   if(part==='f'){l.fcode=it.code;l.item=it.description;if(!n(l.fp))l.fp=it.sale_price||0}
-  else{
-    l.lcode=it.code;l.lens=it.description;if(!n(l.lp))l.lp=it.sale_price||0;
-    if(it.category==='OL'){if(!JE_OL.length)await jeLoadOL();l.litem=it.id;l.lsph='';l.lpid='';await jeEnsurePowers(it.id)}
-  }
+  else{l.lcode=it.code;l.lens=it.description;if(!n(l.lp))l.lp=it.sale_price||0}
   jeRenderGrid();
 };
 jeCheck=function(){
@@ -2359,4 +2358,13 @@ loadJeList=async function(){
   $('jeList').innerHTML=`<table class="t"><tr><th>#</th><th>Job#</th><th>Salesman</th><th>Code</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Code</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Total</th><th>Adv</th><th>Bal</th><th></th></tr>${body}</table>`;
 };
 jeLines=[jeBlank()];
+
+// ---- Job Entry: which categories each section accepts ----
+const JE_FRAME_CATS=['FR','SG','CL'],JE_LENS_CATS=['OL','SOL','SER','OLP'];
+function jeFillCodeLists(){
+  const opt=arr=>arr.map(x=>`<option value="${esc(x.code)}">${esc(x.description)}</option>`).join('');
+  const f=document.getElementById('jeCodesF'),l=document.getElementById('jeCodesL');
+  if(f)f.innerHTML=opt(JE_CODES.filter(x=>JE_FRAME_CATS.includes(x.category)));
+  if(l)l.innerHTML=opt(JE_CODES.filter(x=>JE_LENS_CATS.includes(x.category)));
+}
 </script></main></body></html>
