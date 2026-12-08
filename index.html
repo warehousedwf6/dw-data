@@ -2133,6 +2133,7 @@ $('lnAdd').onclick=async()=>{
   const s=lnCents($('lnS1').value),c=lnCents($('lnC1').value);
   if(isNaN(s)||isNaN(c))return m.textContent='Enter sphere and cylinder, for example -2.25 and -1.00.';
   if(s%25||c%25)return m.textContent='Single powers must be in 0.25 steps. Use bulk creation for other steps.';
+  if(s&&c&&Math.sign(s)!==Math.sign(c)&&Math.abs(s)===Math.abs(c))return m.textContent='Not allowed: the same value with opposite signs (for example +0.25-0.25).';
   const{error}=await db.from('lens_powers').insert({item_id:item,sph:s/100,cyl:c/100});
   if(error)return m.textContent=/duplicate/i.test(error.message)?'That power already exists for this item.':error.message;
   m.className='ok';m.textContent='Power added.';$('lnS1').value=$('lnC1').value='';lnList();
@@ -2267,7 +2268,7 @@ function jeSet(i,f,v){
 // a code typed in: fill the description and the sale price from inventory
 window.jeCodeLookup=async(i,part,code)=>{
   const c=String(code||'').trim().toUpperCase();if(!c)return;
-  if(!JE_CODES.length)await jeLoadCodes();
+  await jeLoadCodes();   // always the current inventory, so new items are found
   const it=JE_CODES.find(x=>String(x.code).toUpperCase()===c);
   if(!it){alert('Code '+c+' is not in inventory');return}
   const allowed=part==='f'?JE_FRAME_CATS:JE_LENS_CATS;
