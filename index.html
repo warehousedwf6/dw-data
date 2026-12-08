@@ -284,6 +284,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
     </div>
 
     <div id="ivS">
+      <div id="ivGroupTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="g" data-g="FR">Frames / Sunglasses</button><button class="g" data-g="LENS">Lenses (OL / CL)</button><button class="g" data-g="SOL">Solution</button><button class="g" data-g="SER">Service</button><button class="g" data-g="HA">Hearing aid</button></div>
       <div class="card" id="ivNewCard"><h2 id="ivFormTitle">Create item</h2>
         <div class="grid">
           <div><label>Category</label><select id="ivCat"></select></div>
@@ -1731,7 +1732,7 @@ function invInit(br){
   ivBr=[...br].sort((a,b)=>a.name.localeCompare(b.name));
   $('tabV').hidden=!canEnter;if(!canEnter)return;
   const opts=Object.entries(IV_CAT).map(([k,v])=>`<option value="${k}">${k} — ${v}</option>`).join('');
-  $('ivCat').innerHTML=opts;$('ivFCat').innerHTML='<option value="">All categories</option>'+opts;
+  $('ivGroupTabs').hidden=!ivAdmin();ivSetGroup(IV_GROUP_CUR);$('ivFCat').innerHTML='<option value="">All categories</option>'+opts;
   $('ivNewCard').hidden=!ivAdmin();$('ivLocBox').hidden=!ivAdmin();$('lensCard').hidden=!ivAdmin();
   $('ivLoc').innerHTML='<option value="">Warehouse</option>'+ivBr.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   $('ivFrom').value=ivName(ivAdmin()?null:me.branch_id);
@@ -1802,12 +1803,12 @@ function ivRenderStock(){
     '</tbody></table></div>';
 }
 function ivResetForm(){
-  ivEditId=null;$('ivPrice').value='';$('ivFormTitle').textContent='Create item';$('ivSave').textContent='Create item';$('ivCancelEdit').hidden=true;
+  ivEditId=null;$('ivPrice').value='';$('ivFormTitle').textContent='Create item';ivSetGroup(IV_GROUP_CUR);$('ivSave').textContent='Create item';$('ivCancelEdit').hidden=true;
   $('ivCat').disabled=false;$('ivQtyBox').hidden=$('ivCodeBox').hidden=false;$('ivDesc').value=$('ivCode').value='';$('ivQty').value=0;
 }
 window.ivEdit=id=>{const i=ivById.get(id);if(!i)return;ivEditId=id;$('ivPrice').value=i.sale_price??'';
   $('ivFormTitle').textContent='Edit item '+i.code;$('ivSave').textContent='Save changes';$('ivCancelEdit').hidden=false;
-  $('ivCat').value=i.category;$('ivCat').disabled=false;$('ivSub').value=i.sub_category;$('ivDesc').value=i.description;
+  ivAllCats();$('ivCat').value=i.category;$('ivCat').disabled=false;$('ivSub').value=i.sub_category;$('ivDesc').value=i.description;
   $('ivQtyBox').hidden=$('ivCodeBox').hidden=true;$('ivSaveMsg').textContent='';$('ivNewCard').scrollIntoView()};
 window.ivAddQty=async id=>{const i=ivById.get(id);
   const v=prompt(`Quantity received into Warehouse for ${i.code} — ${i.description}\n(Use a minus number to correct a mistake)`);
@@ -2374,4 +2375,18 @@ function jeFillCodeLists(){
 $('ivQ').oninput=ivRenderStock;
 
 $('ivBy').onchange=ivRenderStock;
+
+// ---- Item creation by group (tabs above the Create item form) ----
+const IV_GROUPS={FR:{label:'Frames / Sunglasses',cats:['FR','SG']},LENS:{label:'Lenses (OL / CL)',cats:['OL','CL']},
+  SOL:{label:'Solution',cats:['SOL']},SER:{label:'Service',cats:['SER']},HA:{label:'Hearing aid',cats:['HA']}};
+let IV_GROUP_CUR='FR';
+function ivAllCats(){$('ivCat').innerHTML=Object.entries(IV_CAT).map(([k,v])=>`<option value="${k}">${k} — ${v}</option>`).join('')}
+function ivSetGroup(g){
+  const grp=IV_GROUPS[g];if(!grp)return;
+  IV_GROUP_CUR=g;
+  $('ivCat').innerHTML=grp.cats.map(k=>`<option value="${k}">${k} — ${IV_CAT[k]}</option>`).join('');
+  $('ivFormTitle').textContent='Create item — '+grp.label;
+  document.querySelectorAll('#ivGroupTabs button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
+}
+document.querySelectorAll('#ivGroupTabs button').forEach(b=>b.onclick=()=>ivSetGroup(b.dataset.g));
 </script></main></body></html>
