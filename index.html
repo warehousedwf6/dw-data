@@ -319,7 +319,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
           <div><label>Search code / description</label><input id="ivSearch"></div>
         </div>
         <p><button class="g" id="ivStockPrint">Print / PDF</button> <button class="g" id="ivStockCsv">CSV</button> <button class="g" id="ivStockXls">Excel</button></p>
-        <input id="ivQ" placeholder="Search: code, item, category or name (several words all must match)" style="width:100%;margin-bottom:8px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label style="margin:0;font-weight:600">Search item by</label><select id="ivBy" style="width:auto"><option value="any">Any field</option><option value="code">Code</option><option value="description">Description</option><option value="category">Category</option><option value="sub">Sub category</option></select><input id="ivQ" placeholder="Type to search (several words must all match)" style="flex:1;min-width:240px"><span id="ivCount" style="color:var(--mu);font-size:13px"></span></div>
         <div class="wrap" id="ivStockList"></div>
       </div>
     </div>
@@ -1776,21 +1776,30 @@ async function ivLoadStock(){
   ivRenderStock();
 }
 function ivStockRows(){
-  const c=$('ivFCat').value,q=$('ivQ').value.trim().toLowerCase();
+  const c=$('ivFCat').value,by=$('ivBy').value,words=$('ivQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return ivItems.filter(i=>{
     if(c&&i.category!==c)return false;
-    if(!q)return true;
-    const hay=[i.code,i.description,i.sub_category,i.category,IV_CAT[i.category]||''].join(' ').toLowerCase();
-    return q.split(/\s+/).every(w=>hay.includes(w));
+    if(!words.length)return true;
+    const fields={code:i.code,description:i.description,category:(i.category+' '+(IV_CAT[i.category]||'')),sub:i.sub_category||'',
+      any:[i.code,i.description,i.sub_category,i.category,IV_CAT[i.category]||''].join(' ')};
+    const hay=String(fields[by]||fields.any).toLowerCase();
+    return words.every(w=>hay.includes(w));
   });
 }
 function ivRenderStock(){
-  const rows=ivStockRows(),wh=ivAdmin()&&!$('ivLoc').value;
-  $('ivStockList').innerHTML=rows.length?'<table><tr><th>Code</th><th>Category</th><th>Sub category</th><th>Description</th><th>Sale price</th><th>Stock</th>'+(ivAdmin()?'<th>Action</th>':'')+'</tr>'+
-    rows.slice(0,500).map(i=>`<tr><td>${esc(i.code)}</td><td>${i.category}</td><td>${esc(i.sub_category)}</td><td style="text-align:left">${esc(i.description)}</td><td>${fmt(i.sale_price||0)}</td><td>${ivStock.get(i.id)||0}</td>`+
-      (ivAdmin()?`<td style="white-space:nowrap"><button class="g" onclick="ivEdit(${i.id})">Edit</button> ${wh?`<button class="g" onclick="ivAddQty(${i.id})">Receive qty</button>`:''}</td>`:'')+'</tr>').join('')+'</table>'+
-    (rows.length>500?`<p style="color:var(--mu)">Showing 500 of ${rows.length}. Search to narrow the list; exports include all.</p>`:'')
-    :'<p style="color:var(--mu)">No items found.</p>';
+  const rows=ivStockRows(),admin=ivAdmin(),wh=admin&&!$('ivLoc').value;
+  $('ivCount').textContent=`${rows.length} of ${ivItems.length} items`;
+  if(!rows.length){$('ivStockList').innerHTML='<p style="color:var(--mu)">No items found.</p>';return}
+  const th='style="text-align:left;position:sticky;top:0;background:var(--card);z-index:1"';
+  const thn='style="position:sticky;top:0;background:var(--card);z-index:1"';
+  $('ivStockList').innerHTML='<div style="max-height:520px;overflow:auto;border:1px solid var(--bd);border-radius:6px">'+
+    `<table style="min-width:880px"><thead><tr><th ${th}>Code</th><th ${th}>Description</th><th ${thn}>Sale price</th><th ${thn}>QOH</th><th ${th}>Category</th><th ${th}>Sub category</th>${admin?`<th ${thn}></th>`:''}</tr></thead><tbody>`+
+    rows.map(i=>`<tr><td style="text-align:left;white-space:nowrap">${esc(i.code)}</td><td style="text-align:left">${esc(i.description)}</td>`+
+      `<td>${fmt(i.sale_price||0)}</td><td>${ivStock.get(i.id)||0}</td>`+
+      `<td style="text-align:left">${esc(IV_CAT[i.category]||i.category)}</td><td style="text-align:left">${esc(i.sub_category||'')}</td>`+
+      (admin?`<td style="white-space:nowrap"><button class="g" onclick="ivEdit(${i.id})">Edit</button> ${wh?`<button class="g" onclick="ivAddQty(${i.id})">Receive qty</button>`:''}</td>`:'')+
+      '</tr>').join('')+
+    '</tbody></table></div>';
 }
 function ivResetForm(){
   ivEditId=null;$('ivPrice').value='';$('ivFormTitle').textContent='Create item';$('ivSave').textContent='Create item';$('ivCancelEdit').hidden=true;
@@ -2376,4 +2385,6 @@ function jeFillCodeLists(){
 }
 
 $('ivQ').oninput=ivRenderStock;
+
+$('ivBy').onchange=ivRenderStock;
 </script></main></body></html>
