@@ -545,7 +545,7 @@ async function openApp(){
   $('sbranch').innerHTML=$('stbranch').innerHTML=$('jeBranch').innerHTML=$('mBranch').innerHTML=opts;
   $('tgBranch').innerHTML=$('comBranch').innerHTML=$('comMoBranch').innerHTML=allOpts;
   $('fbrFields').innerHTML=DEPT_ORDER.map(d=>`<div><label>${DEPT[d]}</label><input id="fbr_${d}" type="number" step="any"></div>`).join('');
-  $('who').textContent=`${me.full_name} (${me.role_name})`;
+  $('who').textContent=me.full_name;
 
   canEnter=can('entry')||can('job_entry');
   $('tabE').hidden=!can('entry');$('tabI').hidden=!can('entry');
@@ -1732,7 +1732,7 @@ function invInit(br){
   $('tabV').hidden=!canEnter;if(!canEnter)return;
   const opts=Object.entries(IV_CAT).map(([k,v])=>`<option value="${k}">${k} — ${v}</option>`).join('');
   $('ivCat').innerHTML=opts;$('ivFCat').innerHTML='<option value="">All categories</option>'+opts;
-  $('ivNewCard').hidden=!ivAdmin();$('ivLocBox').hidden=!ivAdmin();
+  $('ivNewCard').hidden=!ivAdmin();$('ivLocBox').hidden=!ivAdmin();$('lensCard').hidden=!ivAdmin();
   $('ivLoc').innerHTML='<option value="">Warehouse</option>'+ivBr.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   $('ivFrom').value=ivName(ivAdmin()?null:me.branch_id);
   $('ivTo').innerHTML='<option value="">Select branch</option>'+ivBr.filter(b=>ivAdmin()||b.id!==me.branch_id).map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
