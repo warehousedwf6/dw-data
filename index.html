@@ -1807,7 +1807,7 @@ function ivResetForm(){
 }
 window.ivEdit=id=>{const i=ivById.get(id);if(!i)return;ivEditId=id;$('ivPrice').value=i.sale_price??'';
   $('ivFormTitle').textContent='Edit item '+i.code;$('ivSave').textContent='Save changes';$('ivCancelEdit').hidden=false;
-  $('ivCat').value=i.category;$('ivCat').disabled=true;$('ivSub').value=i.sub_category;$('ivDesc').value=i.description;
+  $('ivCat').value=i.category;$('ivCat').disabled=false;$('ivSub').value=i.sub_category;$('ivDesc').value=i.description;
   $('ivQtyBox').hidden=$('ivCodeBox').hidden=true;$('ivSaveMsg').textContent='';$('ivNewCard').scrollIntoView()};
 window.ivAddQty=async id=>{const i=ivById.get(id);
   const v=prompt(`Quantity received into Warehouse for ${i.code} — ${i.description}\n(Use a minus number to correct a mistake)`);
@@ -1822,7 +1822,7 @@ $('ivSave').onclick=async()=>{
   if(!ivEditId&&(!Number.isInteger(qty)||qty<0))return ivSay('ivSaveMsg','Qty must be 0 or a whole number.',true);
   $('ivSave').disabled=true;
   const editing=ivEditId;
-  const{data,error}=editing?await db.rpc('inv_update_item',{p_id:editing,p_sub:$('ivSub').value,p_desc:desc})
+  const{data,error}=editing?await db.from('inv_items').update({category:$('ivCat').value,sub_category:$('ivSub').value.trim(),description:desc}).eq('id',editing).select('id').then(r=>({data:r.data,error:r.error||(!r.data||!r.data.length?{message:'Not allowed to change this item'}:null)}))
     :await db.rpc('inv_create_item',{p_category:$('ivCat').value,p_sub:$('ivSub').value,p_desc:desc,p_qty:qty,p_code:$('ivCode').value||null});
   $('ivSave').disabled=false;
   if(error)return ivSay('ivSaveMsg',error.message,true);
