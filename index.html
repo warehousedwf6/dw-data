@@ -300,7 +300,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
           <div><label>Sale price</label><input id="fPrice" type="number" step="1" min="0"></div>
           <div><label>Qty received</label><input id="fQty" type="number" min="0" step="1" value="0"></div>
         </div>
-        <p style="font-size:13px;margin:8px 0"><b>Sub category:</b> <span id="fSub">—</span> &nbsp; <b>Price code:</b> <span id="fPc">—</span> &nbsp; <b>Code:</b> generated on save</p>
+        <div class="grid" style="margin-top:8px"><div><label>Sub category</label><input id="fSub" disabled></div><div><label>Price code</label><input id="fPc" disabled></div><div><label>Code (barcode)</label><input id="fCodeIn" disabled></div></div>
         <button id="fSave">Create item</button> <span id="fMsg"></span>
         <datalist id="dl_type"></datalist><datalist id="dl_gender"></datalist><datalist id="dl_rim_type"></datalist>
         <datalist id="dl_brand"></datalist><datalist id="dl_rim_color"></datalist><datalist id="dl_side_color"></datalist>
@@ -2418,7 +2418,7 @@ ivSetGroup=function(g){
   const frames=g==='FR';
   $('ivNewCard').hidden=!ivAdmin()||frames;
   $('frameForm').hidden=!ivAdmin()||!frames;
-  if(frames){fLoadAttrs();fPreview()}
+  if(frames){fLoadAttrs();fPreview();fPeekCode()}
   else{
     $('ivCat').innerHTML=grp.cats.map(k=>`<option value="${k}">${k} — ${IV_CAT[k]}</option>`).join('');
     $('ivFormTitle').textContent='Create item — '+grp.label;
@@ -2434,12 +2434,16 @@ const PC_MAP={0:'A',1:'Z',2:'W',3:'T',4:'Q',5:'N',6:'K',7:'H',8:'E',9:'B'};
 const priceCodeJS=v=>String(Math.floor(Number(v)||0)).split('').map(d=>PC_MAP[d]).join('');
 function fPreview(){
   const cat=$('fCat').value;
-  $('fSub').textContent=cat+$('fType').value.trim()+$('fGender').value.trim()+$('fRim').value.trim()||'—';
-  $('fPc').textContent=$('fPrice').value===''?'—':priceCodeJS($('fPrice').value);
+  $('fSub').value=cat+$('fType').value.trim()+$('fGender').value.trim()+$('fRim').value.trim();
+  $('fPc').value=$('fPrice').value===''?'':priceCodeJS($('fPrice').value);
   $('fLensBox').hidden=cat!=='SG';
 }
+async function fPeekCode(){
+  const{data,error}=await db.rpc('inv_next_frame_code',{p_cat:$('fCat').value});
+  $('fCodeIn').value=error?'(not available)':(data||'');
+}
 ['fCat','fType','fGender','fRim','fPrice'].forEach(i=>$(i).addEventListener('input',fPreview));
-$('fCat').addEventListener('change',fPreview);
+$('fCat').addEventListener('change',()=>{fPreview();fPeekCode()});
 $('fSave').onclick=async()=>{
   const m=$('fMsg');m.className='er';m.textContent='';
   const cat=$('fCat').value;
@@ -2454,6 +2458,6 @@ $('fSave').onclick=async()=>{
   if(error)return m.textContent=error.message;
   m.className='ok';m.textContent=`Created ${data}.`;
   ['fGender','fType','fRim','fBrand','fModel','fRimC','fSideC','fLensC','fShape','fPrice'].forEach(i=>$(i).value='');
-  $('fQty').value=0;fPreview();fLoadAttrs();ivLoad();
+  $('fQty').value=0;fPreview();fPeekCode();fLoadAttrs();ivLoad();
 };
 </script></main></body></html>
