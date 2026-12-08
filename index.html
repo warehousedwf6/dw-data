@@ -280,7 +280,7 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
 </div>
 <div id="inventory" hidden>
     <div class="bar" style="justify-content:flex-start">
-      <button class="g" id="ivNavS">Items &amp; Stock</button><button class="g" id="ivNavO">Transfer Out</button><button class="g" id="ivNavI">Transfer In</button><button class="g" id="ivNavR">Refresh</button><span id="ivMsg"></span>
+      <button class="g" id="ivNavS">Item Check</button><button class="g" id="ivNavM" hidden>Item Management</button><button class="g" id="ivNavO">Transfer Out</button><button class="g" id="ivNavI">Transfer In</button><button class="g" id="ivNavR">Refresh</button><span id="ivMsg"></span>
     </div>
 
     <div id="ivS">
@@ -1754,7 +1754,7 @@ function invInit(br){
   $('tabV').hidden=!canEnter;if(!canEnter)return;
   const opts=Object.entries(IV_CAT).map(([k,v])=>`<option value="${k}">${k} — ${v}</option>`).join('');
   $('ivGroupTabs').hidden=!ivAdmin();ivSetGroup(IV_GROUP_CUR);$('ivFCat').innerHTML='<option value="">All categories</option>'+opts;
-  $('ivNewCard').hidden=!ivAdmin();$('ivLocBox').hidden=!ivAdmin();$('lensCard').hidden=!ivAdmin();
+  $('ivLocBox').hidden=!ivAdmin();
   $('ivLoc').innerHTML='<option value="">Warehouse</option>'+ivBr.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
   $('ivFrom').value=ivName(ivAdmin()?null:me.branch_id);
   $('ivTo').innerHTML='<option value="">Select branch</option>'+ivBr.filter(b=>ivAdmin()||b.id!==me.branch_id).map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');
@@ -1809,7 +1809,7 @@ function ivStockRows(){
   });
 }
 function ivRenderStock(){
-  const rows=ivStockRows(),admin=ivAdmin(),wh=admin&&!$('ivLoc').value;
+  const rows=ivStockRows(),admin=IV_MGMT&&ivAdmin(),wh=admin&&!$('ivLoc').value;
   $('ivCount').textContent=`${rows.length} of ${ivItems.length} items`;
   if(!rows.length){$('ivStockList').innerHTML='<p style="color:var(--mu)">No items found.</p>';return}
   const th='style="text-align:left;position:sticky;top:0;background:var(--card);z-index:1"';
@@ -2416,6 +2416,7 @@ ivSetGroup=function(g){
   const grp=IV_GROUPS[g];if(!grp)return;
   IV_GROUP_CUR=g;
   const frames=g==='FR';
+  $('lensCard').hidden=!ivAdmin()||g!=='LENS';
   $('ivNewCard').hidden=!ivAdmin()||frames;
   $('frameForm').hidden=!ivAdmin()||!frames;
   if(frames){fLoadAttrs();fPreview();fPeekCode()}
@@ -2462,4 +2463,24 @@ $('fSave').onclick=async()=>{
   ['fGender','fType','fRim','fBrand','fModel','fRimC','fSideC','fLensC','fShape','fPrice'].forEach(i=>$(i).value='');
   $('fQty').value=0;fPreview();fPeekCode();fLoadAttrs();ivLoad();
 };
+
+// ---- Inventory: Item Check (everyone) and Item Management (admin only) ----
+let IV_MGMT=false;
+(function(){
+  const S=document.getElementById('ivS');
+  const M=document.createElement('div');M.id='ivM';M.hidden=true;
+  ['ivGroupTabs','frameForm','ivNewCard','lensCard'].forEach(id=>{const el=document.getElementById(id);if(el)M.appendChild(el)});
+  S.insertBefore(M,S.firstChild);
+})();
+function ivMgmt(on){
+  IV_MGMT=!!on&&ivAdmin();
+  $('ivM').hidden=!IV_MGMT;
+  $('ivNavM').hidden=!ivAdmin();
+  $('ivNavS').classList.toggle('on',!IV_MGMT);
+  $('ivNavM').classList.toggle('on',IV_MGMT);
+  ivRenderStock();
+}
+$('ivNavS').onclick=()=>{ivSub('S');ivMgmt(false)};
+$('ivNavM').onclick=()=>{ivSub('S');ivMgmt(true)};
+$('tabV').addEventListener('click',()=>setTimeout(()=>ivMgmt(false),0));
 </script></main></body></html>
