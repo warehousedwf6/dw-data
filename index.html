@@ -2230,7 +2230,7 @@ jeRenderGrid=function(){
   if(!JE_CODES.length&&!JE_CODES_ASKED){JE_CODES_ASKED=true;jeLoadCodes()}
   const txt=(i,f,v,w,extra='')=>`<input ${extra} style="width:${w}px" value="${esc(v??'')}" oninput="jeSet(${i},'${f}',this.value)">`;
   const codeIn=(i,f,v,part)=>`<input list="jeCodes" style="width:110px" value="${esc(v??'')}" oninput="jeSet(${i},'${f}',this.value)" onchange="jeCodeLookup(${i},'${part}',this.value)">`;
-  const head='<tr><th>#</th><th>Code</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th>Code</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th>Eye</th><th>Sphere</th><th>Cylinder (stock)</th><th>Lens label</th><th></th></tr>';
+  const head='<tr><th>#</th><th>Code</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th>Code</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Price</th><th>Discount</th><th>Amount</th><th></th></tr>';
   const rows=jeLines.map((l,i)=>{
     const fa=jeAmtC(l.iq,l.fp,l.fd)/100,la=jeAmtC(l.lq,l.lp,l.ld)/100;
     const pw=l.litem?(JE_POW[l.litem]||[]):[];
@@ -2250,10 +2250,6 @@ jeRenderGrid=function(){
       `<td>${txt(i,'lp',l.lp,80,'type="number" step="any"')}</td>`+
       `<td>${txt(i,'ld',l.ld,80,'type="number" step="any"')}</td>`+
       `<td style="text-align:right" id="jeAmtL${i}">${jeLensUsed(l)?fmt(la):''}</td>`+
-      `<td><select onchange="jeSetPow(${i},'le',this.value)"><option value="">—</option><option value="R"${l.le==='R'?' selected':''}>R</option><option value="L"${l.le==='L'?' selected':''}>L</option></select></td>`+
-      `<td><select ${sphs.length?'':'disabled'} onchange="jeSetPow(${i},'lsph',this.value)"><option value="">${l.litem?'choose':'pick lens'}</option>${sphs.map(s=>`<option value="${s}"${hasSph&&Number(l.lsph)===s?' selected':''}>${fmtP(s)}</option>`).join('')}</select></td>`+
-      `<td><select ${cyls.length?'':'disabled'} onchange="jePickCyl(${i},this.value)"><option value="">${hasSph?'choose':'pick sphere'}</option>${cyls.map(p=>`<option value="${p.id}"${String(l.lpid)===String(p.id)?' selected':''}>${fmtP(p.cyl)} · stock ${p.qty}</option>`).join('')}</select></td>`+
-      `<td style="text-align:left;white-space:nowrap"><b>${esc(lensLabel(l))}</b></td>`+
       `<td>${jeLines.length>1?`<button class="g" onclick="jeRemove(${i})">✕</button>`:''}</td></tr>`;
   }).join('');
   $('jeGrid').innerHTML=`<datalist id="jeCodes">${JE_CODES.map(x=>`<option value="${esc(x.code)}">${esc(x.description)}</option>`).join('')}</datalist><table>${head}${rows}</table>`;
@@ -2296,7 +2292,6 @@ jeCheck=function(){
       if(!reason){
         if(!String(l.lens||'').trim()&&!String(l.lcode||'').trim())reason=`Row ${i+1}: enter the lens code or description`;
         else if(String(l.lq||'').trim()===''||!Number.isInteger(n(l.lq)))reason=`Row ${i+1}: enter a whole quantity (0, 1 or negative) for the lens`;
-        else if(!l.lpid||!l.le)reason=`Row ${i+1}: choose the eye (R or L), the sphere and the cylinder for the lens`;
       }}
   });
   if(!used)reason='Add at least one item';
