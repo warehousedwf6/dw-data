@@ -296,9 +296,9 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
         <button id="ivSave">Create item</button> <button class="g" id="ivCancelEdit" hidden>Cancel edit</button> <span id="ivSaveMsg"></span>
       </div>
       <div class="card" id="lensCard"><h2>Lens powers (single vision)</h2>
-        <p style="color:var(--mu);font-size:13px;margin-top:0">Ranges and steps are set per lens item. Steps: from:to:step, comma separated, for example <b>0:-6:0.25, -6:-10:0.50</b>. Powers are in hundredths internally, so use decimals.</p>
+        <p style="color:var(--mu);font-size:13px;margin-top:0">Ranges and steps are set per lens item. Steps: from:to:step, comma separated, for example <b>0:-6:0.25, -6:-10:0.50</b>. Leave the cylinder blank for sphere-only (CL) items.</p>
         <div class="grid">
-          <div><label>Lens item (category OL)</label><select id="lnItem"></select></div>
+          <div><label>Lens item (OL or CL)</label><select id="lnItem"></select></div>
           <div><label>Sphere steps</label><input id="lnSph" placeholder="0:-6:0.25"></div>
           <div><label>Cylinder steps</label><input id="lnCyl" placeholder="0:-6:0.25"></div>
         </div><br>
@@ -309,8 +309,8 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
           <div><label>Cylinder</label><input id="lnC1" placeholder="-1.00"></div>
           <div style="align-self:end"><button class="g" id="lnAdd">Add single power</button></div>
         </div><br>
-        <div class="grid"><div><label>Filter by sphere or cylinder</label><input id="lnFilter" placeholder="-2.25"></div></div>
-        <div class="wrap" id="lnList" style="margin-top:8px"></div>
+        
+        
       </div>
       <div class="card"><h2 id="ivStockTitle">Items &amp; stock</h2>
         <div class="grid">
@@ -2097,7 +2097,7 @@ function lnParse(txt){
 }
 async function lnItems(){
   const[{data:items},pwRes]=await Promise.all([
-    db.from('inv_items').select('id,code,description').eq('category','OL').order('code'),
+    db.from('inv_items').select('id,code,description,category').in('category',['OL','CL']).order('code'),
     fetchAll(()=>db.from('lens_powers').select('item_id,sph,cyl').order('id'))]);
   const sum={};
   (pwRes.data||[]).forEach(p=>{
@@ -2115,26 +2115,13 @@ async function lnItems(){
   if(prev&&[...$('lnItem').options].some(o=>o.value===prev))$('lnItem').value=prev;
   lnList();
 }
-async function lnList(){
-  const item=+$('lnItem').value;
-  if(!item){$('lnList').innerHTML='';return}
-  const{data,error}=await db.rpc('lens_stock',{p_item:item});
-  if(error)return $('lnList').innerHTML=`<p class="er">${esc(error.message)}</p>`;
-  const all=data||[],q=$('lnFilter').value.trim();
-  const rows=all.filter(r=>!q||String(fmtP(r.sph)).includes(q)||String(fmtP(r.cyl)).includes(q));
-  if(!all.length)return $('lnList').innerHTML='<p style="color:var(--mu)">No powers yet. Create them above.</p>';
-  $('lnList').innerHTML=`<p style="margin:0 0 6px">${rows.length} of ${all.length} power${all.length===1?'':'s'}</p>`+
-    '<table class="t"><thead><tr><th>Sphere</th><th>Cylinder</th><th>Warehouse stock</th><th></th></tr></thead><tbody>'+
-    rows.slice(0,500).map(r=>`<tr><td>${fmtP(r.sph)}</td><td>${fmtP(r.cyl)}</td><td>${r.qty}</td><td>${ivAdmin()?`<button class="g" onclick="lnReceive(${r.power_id})">Receive qty</button>`:''}</td></tr>`).join('')+
-    '</tbody></table>'+(rows.length>500?'<p style="color:var(--mu)">Showing 500. Use the filter to narrow.</p>':'');
-}
+function lnList(){}   // the power table was removed: use Items & Stock search
 $('lnItem').onchange=lnList;
-$('lnFilter').oninput=lnList;
 $('lnGen').onclick=async()=>{
   const m=$('lnMsg');m.className='er';m.textContent='';
   const item=+$('lnItem').value;if(!item)return m.textContent='Choose a lens item.';
   let sph,cyl;
-  try{sph=lnParse($('lnSph').value);cyl=lnParse($('lnCyl').value)}catch(e){return m.textContent=e.message}
+  try{sph=$('lnSph').value.trim()===''?[{f:0,t:0,s:25}]:lnParse($('lnSph').value);cyl=$('lnCyl').value.trim()===''?[{f:0,t:0,s:25}]:lnParse($('lnCyl').value)}catch(e){return m.textContent=e.message}
   $('lnGen').disabled=true;
   const{data,error}=await db.rpc('lens_generate',{p_item:item,p_sph:sph,p_cyl:cyl});
   $('lnGen').disabled=false;
@@ -2145,7 +2132,7 @@ $('lnGen').onclick=async()=>{
 $('lnAdd').onclick=async()=>{
   const m=$('lnMsg');m.className='er';m.textContent='';
   const item=+$('lnItem').value;if(!item)return m.textContent='Choose a lens item.';
-  const s=lnCents($('lnS1').value),c=lnCents($('lnC1').value);
+  const s=$('lnS1').value.trim()===''?0:lnCents($('lnS1').value),c=$('lnC1').value.trim()===''?0:lnCents($('lnC1').value);
   if(isNaN(s)||isNaN(c))return m.textContent='Enter sphere and cylinder, for example -2.25 and -1.00.';
   if(s%25||c%25)return m.textContent='Single powers must be in 0.25 steps. Use bulk creation for other steps.';
   if(s&&c&&Math.sign(s)!==Math.sign(c)&&Math.abs(s)===Math.abs(c))return m.textContent='Not allowed: the same value with opposite signs (for example +0.25-0.25).';
