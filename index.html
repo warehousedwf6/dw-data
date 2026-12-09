@@ -1102,7 +1102,7 @@ window.editJobItems=async function(saleId){
   jeRx=rxBlank();jeRxLoaded=false;$('jeCopied').hidden=true;$('jeMsg').textContent='';
   const hasComm=recs.some(r=>n(r.commission)||n(r.extra_commission));
   $('jeEditBar').hidden=false;
-  $('jeEditBar').innerHTML=`<b>Editing items of job ${esc(sale.job_no)}</b> <button class="g" id="jeEditCancel">Cancel edit</button>`+(hasComm?'<br><span style="color:var(--mu);font-size:13px">Commission already entered stays with rows you keep; rows you remove lose theirs.</span>':'');
+  $('jeEditBar').innerHTML=`<b>Editing items of job ${esc(sale.job_no)}</b> <button class="g" id="jeEditCancel">Cancel edit</button> <button class="d" onclick="deleteJobItems(${saleId})">Delete these items</button>`+(hasComm?'<br><span style="color:var(--mu);font-size:13px">Commission already entered stays with rows you keep; rows you remove lose theirs.</span>':'');
   $('jeEditCancel').onclick=()=>{$('jeMsg').textContent='';jeLines=[jeBlank()];jeRx=rxBlank();jeRxLoaded=false;loadJeJobs()};
   $('jeSave').textContent='Update job items';
   jeRenderGrid();jeRxRender();jeStatus();jeLoadRx();jeHydrate();
