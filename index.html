@@ -2548,4 +2548,14 @@ loadJeJobs=async function(){
   else $('jeCopied').hidden=true;
   renderPickups(pk);
 };
+
+// ---- Deleting a job's items reverses everything Job Entry saved for it ----
+window.deleteJobItems=async function(saleId){
+  if(!confirm('Delete all item rows and the saved prescription for this job? Lens stock taken for these items is returned, and the job goes back to open so it can be entered again.'))return;
+  const{error:e1}=await db.from('commission_records').delete().eq('sale_id',saleId);
+  if(e1)return alert('Items not deleted: '+e1.message);
+  const{error:e2}=await db.from('job_prescriptions').delete().eq('sale_id',saleId);
+  if(e2)alert('Items were deleted, but the prescription was not: '+e2.message);
+  await loadJeJobs();loadJeList();
+};
 </script></main></body></html>
