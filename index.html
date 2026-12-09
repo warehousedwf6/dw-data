@@ -1037,7 +1037,7 @@ async function loadJeList(){
       .eq('branch_id',bId).eq('entry_date',dt).order('id'),
     db.from('job_prescriptions').select('sale_id,rx').eq('branch_id',bId).eq('entry_date',dt)]);
   const rxSet=new Set((rxs||[]).filter(r=>rxAny(r.rx)).map(r=>r.sale_id));
-  const rows=(data||[]).filter(r=>r.sales),isAdmin=me?.role==='admin';
+  const rows=(data||[]).filter(r=>r.sales),isAdmin=me?.role==='admin',canDel=isAdmin||dt===today();
   if(!rows.length)return $('jeList').innerHTML='<p style="color:var(--mu)">No job entry rows for this date yet.</p>';
   const groups=new Map();rows.forEach(r=>{const g=groups.get(r.sale_id)||[];g.push(r);groups.set(r.sale_id,g)});
   let body='',gi=0;
@@ -1049,7 +1049,7 @@ async function loadJeList(){
         jePartCells(r.item_type,r.item_qty,r.item_amount)+jePartCells(r.lens_type,r.lens_qty,r.lens_amount)+
         `<td>${first?fmt(s.total_amount)+(bad?` <span class="er" title="The saved item amounts no longer match the job total">⚠ items ${fmt(itemsC/100)}</span>`:''):''}</td>`+
         `<td>${first?fmt(s.adv_amount):''}</td><td>${first?fmt(s.bal_amount):''}</td>`+
-        `<td>${first?`<button class="g" onclick="editJobItems(${saleId})">Edit</button>`+(isAdmin?` <button class="d" onclick="deleteJobItems(${saleId})">Delete</button>`:''):''}</td></tr>`;
+        `<td>${first?`<button class="g" onclick="editJobItems(${saleId})">Edit</button>`+(canDel?` <button class="d" onclick="deleteJobItems(${saleId})">Delete</button>`:''):''}</td></tr>`;
     });
   });
   $('jeList').innerHTML=`<table><tr><th>#</th><th>Job#</th><th>Salesman</th><th>Frame/SG/C.Lens</th><th>Qty</th><th>Amount</th><th>Ophthalmic Lens/SER</th><th>Qty</th><th>Amount</th><th>Total</th><th>Adv</th><th>Bal</th><th></th></tr>${body}</table>`;
@@ -2365,7 +2365,7 @@ loadJeList=async function(){
     db.from('commission_records').select('id,sale_id,item_code,item_type,item_qty,item_price,item_disc,item_amount,lens_code,lens_type,lens_qty,lens_price,lens_disc,lens_amount,sales(job_no,total_amount,adv_amount,bal_amount,salesmen(name))').eq('branch_id',bId).eq('entry_date',dt).order('id'),
     db.from('job_prescriptions').select('sale_id,rx').eq('branch_id',bId).eq('entry_date',dt)]);
   const rxSet=new Set((rxs||[]).filter(r=>rxAny(r.rx)).map(r=>r.sale_id));
-  const rows=(data||[]).filter(r=>r.sales),isAdmin=me?.role==='admin';
+  const rows=(data||[]).filter(r=>r.sales),isAdmin=me?.role==='admin',canDel=isAdmin||dt===today();
   if(!rows.length)return $('jeList').innerHTML='<p style="color:var(--mu)">No job entry rows for this date yet.</p>';
   const groups=new Map();rows.forEach(r=>{const g=groups.get(r.sale_id)||[];g.push(r);groups.set(r.sale_id,g)});
   let body='',gi=0;
@@ -2378,7 +2378,7 @@ loadJeList=async function(){
         `<td>${hl?esc([r.lens_code,r.lens_type].filter(Boolean).join(' ')):''}</td><td>${hl?(r.lens_qty??''):''}</td><td>${hl?fmt(r.lens_price):''}</td><td>${hl?fmt(r.lens_disc):''}</td><td>${hl?fmt(r.lens_amount):''}</td>`+
         `<td>${first?fmt(s.total_amount)+(bad?` <span class="er" title="The saved amounts no longer match the job total">⚠ items ${fmt(itemsC/100)}</span>`:''):''}</td>`+
         `<td>${first?fmt(s.adv_amount):''}</td><td>${first?fmt(s.bal_amount):''}</td>`+
-        `<td>${first?`<button class="g" onclick="editJobItems(${saleId})">Edit</button>`+(isAdmin?` <button class="d" onclick="deleteJobItems(${saleId})">Delete</button>`:''):''}</td></tr>`;
+        `<td>${first?`<button class="g" onclick="editJobItems(${saleId})">Edit</button>`+(canDel?` <button class="d" onclick="deleteJobItems(${saleId})">Delete</button>`:''):''}</td></tr>`;
     });
   });
   $('jeList').innerHTML=`<table class="t"><tr><th>#</th><th>Job#</th><th>Salesman</th><th>Frame/SG/C.Lens (code and description)</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Ophthalmic Lens/SER (code and description)</th><th>Qty</th><th>Price</th><th>Disc</th><th>Amount</th><th>Total</th><th>Adv</th><th>Bal</th><th></th></tr>${body}</table>`;
