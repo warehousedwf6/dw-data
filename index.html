@@ -990,7 +990,7 @@ async function loadJeJobs(){
     db.from('commission_records').select('sale_id').eq('branch_id',b).eq('entry_date',d)]);
   const doneSet=new Set((done||[]).map(r=>r.sale_id)),open=(sales||[]).filter(s=>!doneSet.has(s.id));
   jeTotals={};jeJobInfo={};open.forEach(s=>{jeTotals[s.id]=n(s.total_amount);jeJobInfo[s.id]={job_no:s.job_no,department:s.department}});
-  $('jeJob').innerHTML=open.length?open.map(s=>`<option value="${s.id}">${esc(s.job_no)} — ${fmt(s.total_amount)}${s.customer_name?' — '+esc(s.customer_name):''}</option>`).join(''):
+  $('jeJob').innerHTML=open.length?open.map(s=>`<option value="${s.id}">${esc(s.job_no)} — ${fmt(s.total_amount)}${s.customer_name?' — '+esc(s.customer_name):''}${pk.pickups.has(s.id)?' · balance pickup':''}</option>`).join(''):
     `<option value="">${(sales||[]).length?'(every job for this date is already saved)':'(no jobs entered that day)'}</option>`;
   let fresh=false;
   if(open.some(s=>String(s.id)===prev))$('jeJob').value=prev;else{jeLines=[jeBlank()];jeRx=rxBlank();jeRxLoaded=false;fresh=true}
@@ -2498,13 +2498,13 @@ async function jePickupInfo(bId,dt){
     const cyc=jobCycles(grp).find(c=>c.ids.includes(s.id));
     if(!cyc)return null;
     const earlier=cyc.ids.filter(x=>x<s.id);
-    return earlier.length?{s,earlier}:null;
+    return earlier.length?{s,earlier,paidBefore:all.filter(h=>earlier.includes(h.id)).reduce((t,h)=>t+n(h.adv_amount)+n(h.bal_amount),0)}:null;
   }).filter(Boolean);
   if(!cand.length)return out;
   const srcIds=[...new Set(cand.flatMap(c=>c.earlier))];
-  const{data:recs}=await db.from('commission_records').select('sale_id,item_code,item_type,item_qty,item_amount,lens_code,lens_type,lens_qty,lens_amount').in('sale_id',srcIds).order('id');
+  const{data:recs}=await db.from('commission_records').select('sale_id,item_code,item_type,item_qty,item_price,item_disc,item_amount,lens_code,lens_type,lens_qty,lens_price,lens_disc,lens_amount').in('sale_id',srcIds).order('id');
   const bySale={};(recs||[]).forEach(r=>(bySale[r.sale_id]=bySale[r.sale_id]||[]).push(r));
-  cand.forEach(({s,earlier})=>{
+  cand.forEach(({s,earlier,paidBefore})=>{
     const src=earlier.find(x=>bySale[x]);
     if(!src)return;                       // the first entry has no items: this sale still needs its items entered
     const items=[];
@@ -2513,7 +2513,7 @@ async function jePickupInfo(bId,dt){
       if(r.lens_type||r.lens_code)items.push(`${r.lens_code||''} ${r.lens_type||''} × ${r.lens_qty??''} = ${fmt(r.lens_amount)}`.trim());
     });
     out.pickups.add(s.id);
-    out.list.push({job_no:s.job_no,customer_name:s.customer_name,department:s.department,total:s.total_amount,
+    out.list.push({saleId:s.id,paidBefore,rows:bySale[src],job_no:s.job_no,customer_name:s.customer_name,department:s.department,total:s.total_amount,
       received:n(s.adv_amount)+n(s.bal_amount),items,srcId:src});
   });
   return out;
@@ -2537,9 +2537,10 @@ loadJeJobs=async function(){
     db.from('commission_records').select('sale_id').eq('branch_id',b).eq('entry_date',d),
     jePickupInfo(+b,d)]);
   const doneSet=new Set((done||[]).map(r=>r.sale_id));
-  const open=(sales||[]).filter(s=>!doneSet.has(s.id)&&!pk.pickups.has(s.id));
+  const open=(sales||[]).filter(s=>!doneSet.has(s.id));
+  PICK_INFO=pk.list;
   jeTotals={};jeJobInfo={};open.forEach(s=>{jeTotals[s.id]=n(s.total_amount);jeJobInfo[s.id]={job_no:s.job_no,department:s.department}});
-  $('jeJob').innerHTML=open.length?open.map(s=>`<option value="${s.id}">${esc(s.job_no)} — ${fmt(s.total_amount)}${s.customer_name?' — '+esc(s.customer_name):''}</option>`).join(''):
+  $('jeJob').innerHTML=open.length?open.map(s=>`<option value="${s.id}">${esc(s.job_no)} — ${fmt(s.total_amount)}${s.customer_name?' — '+esc(s.customer_name):''}${pk.pickups.has(s.id)?' · balance pickup':''}</option>`).join(''):
     `<option value="">${(sales||[]).length?'(every job for this date is already saved)':'(no jobs entered that day)'}</option>`;
   let fresh=false;
   if(open.some(s=>String(s.id)===prev))$('jeJob').value=prev;else{jeLines=[jeBlank()];jeRx=rxBlank();jeRxLoaded=false;fresh=true}
@@ -2558,4 +2559,38 @@ window.deleteJobItems=async function(saleId){
   if(e2)alert('Items were deleted, but the prescription was not: '+e2.message);
   await loadJeJobs();loadJeList();
 };
+
+// ---- Balance pickup: items load automatically, read-only; the balance is recorded in Entry ----
+let PICK_INFO=[],JE_PICK=null;
+const _jePrefill=jePrefill;
+jePrefill=async function(){
+  const id=+$('jeJob').value;
+  const p=PICK_INFO.find(x=>x.saleId===id);
+  if(!p){JE_PICK=null;return _jePrefill()}
+  await loadPickupLines(p);
+};
+async function loadPickupLines(p){
+  JE_PICK=p;
+  jeLines=p.rows.map(r=>({fcode:r.item_code||'',item:r.item_type||'',iq:r.item_qty??'',fp:r.item_price??'',fd:r.item_disc??'',
+    lcode:r.lens_code||'',lens:r.lens_type||'',lq:r.lens_qty??'',lp:r.lens_price??'',ld:r.lens_disc??'',
+    le:'',lsph:'',lpid:'',litem:null}));
+  if(!jeLines.length)jeLines=[jeBlank()];
+  jeRenderGrid();jeRxRender();jeStatus();
+  const left=p.total-p.paidBefore-p.received;
+  const el=$('jeCopied');el.hidden=false;
+  el.innerHTML=`<b>Balance pickup</b> · Total ${fmt(p.total)} · Paid earlier ${fmt(p.paidBefore)} · Received now ${fmt(p.received)} · Remaining ${fmt(left)}`;
+}
+const _jeRender=jeRenderGrid;
+jeRenderGrid=function(){
+  _jeRender();
+  document.querySelectorAll('#jeGrid input,#jeGrid select,#jeGrid button').forEach(e=>e.disabled=!!JE_PICK);
+  $('jeAddRow').disabled=!!JE_PICK;
+};
+const _jeCheck=jeCheck;
+jeCheck=function(){
+  if(JE_PICK)return{none:false,reason:'Items are already saved. Record the balance in Entry, not here.',sum:JE_PICK.total*100,jobTotal:JE_PICK.total,diff:0,used:1};
+  return _jeCheck();
+};
+const _editJobItems=editJobItems;
+window.editJobItems=function(id){JE_PICK=null;return _editJobItems(id)};
 </script></main></body></html>
