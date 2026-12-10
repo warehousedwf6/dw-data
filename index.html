@@ -2704,4 +2704,7 @@ $('jeSave').onclick=async()=>{
   if(JE_PICK&&!JE_PICK.isNew)return savePickupJob();
   return _jeSaveH();
 };
+
+// The separate Balance pickups panel is removed: balance jobs are chosen from the Job number list
+renderPickups=function(){$('jePick').innerHTML='';};
 </script></main></body></html>
