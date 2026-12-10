@@ -135,7 +135,9 @@ th:first-child,td:first-child{text-align:left}tr.t td{font-weight:700}.wrap{over
       <p id="jeCopied" hidden style="margin:8px 0 0;font-size:13px;color:var(--mu)"></p>
       <p id="jeStatus" style="margin:12px 0 4px"></p>
       <p id="jeReason" style="color:var(--mu);font-size:13px;margin:0 0 10px"></p>
+      <div id="puBox" hidden class="grid" style="margin:8px 0"><div><label>Balance received now</label><input id="puRecv" type="number" step="any" min="0"></div><div><label>Cash</label><input id="puCash" type="number" step="any" min="0"></div><div><label>Card</label><input id="puCard" type="number" step="any" min="0"></div><div><label>Card machine #</label><input id="puMach" placeholder="e.g. 072"></div><div><label>E/P</label><input id="puEp" type="number" step="any" min="0"></div><div><label>A/C</label><input id="puAc" type="number" step="any" min="0"></div></div>
       <button id="jeSave" disabled>Save job items</button> <span id="jeMsg"></span><br><br>
+      <div id="puFindBox" style="margin:10px 0"><label>Recall a job to receive its balance (type the job number)</label><div style="display:flex;gap:8px;align-items:center"><input id="puFind" placeholder="e.g. 33818" style="max-width:220px"><button class="g" id="puFindBtn">Find job</button><span id="puFindMsg" class="er"></span></div></div>
       <div id="jePick"></div>
       <div class="wrap" id="jeList"></div>
       <div id="jeRxView" style="margin-top:12px"></div>
@@ -2593,4 +2595,113 @@ jeCheck=function(){
 };
 const _editJobItems=editJobItems;
 window.editJobItems=function(id){JE_PICK=null;return _editJobItems(id)};
+
+// ---- Balance receipt from Job Entry: recall the job, receive the balance, save it against the job ----
+const _lplOld=loadPickupLines;
+loadPickupLines=async function(p){await _lplOld(p);$('puBox').hidden=!p.isNew};
+async function puFind(){
+  const job=$('puFind').value.trim(),m=$('puFindMsg');m.textContent='';
+  if(!job)return m.textContent='Type the job number.';
+  const b=+$('jeBranch').value;
+  const{data:rows}=await db.from('sales').select('id,job_no,department,customer_name,customer_phone,total_amount,adv_amount,bal_amount,salesman_id,entry_date')
+    .eq('branch_id',b).eq('job_no',job).order('entry_date').order('id');
+  if(!rows||!rows.length)return m.textContent='No job '+job+' at this branch.';
+  const found=[];
+  [...new Set(rows.map(r=>r.department))].forEach(dep=>{
+    jobCycles(rows.filter(r=>r.department===dep)).forEach(c=>{if(!jobSettled(c))found.push({dep,c})});
+  });
+  if(!found.length)return m.textContent='Job '+job+' has no balance due.';
+  const f=found[found.length-1];
+  const srcId=f.c.ids[0],src=rows.find(r=>r.id===srcId);
+  const{data:recs}=await db.from('commission_records').select('sale_id,item_code,item_type,item_qty,item_price,item_disc,item_amount,lens_code,lens_type,lens_qty,lens_price,lens_disc,lens_amount')
+    .eq('sale_id',srcId).order('id');
+  if(!recs||!recs.length)return m.textContent='The first entry of job '+job+' has no items. Enter the job first.';
+  const p={isNew:true,saleId:null,srcId,rows:recs,total:n(f.c.total),paidBefore:n(f.c.collected),received:0,
+    job_no:job,department:f.dep,customer_name:src.customer_name,first:src};
+  PICK_INFO=[];
+  $('jeJob').value='';
+  await loadPickupLines(p);
+  JE_PICK=p;jeRenderGrid();jeStatus();
+  $('puRecv').value='';$('puCash').value='';$('puCard').value='';$('puMach').value='';$('puEp').value='';$('puAc').value='';
+  puUpdate();
+}
+window.puFindJob=puFind;
+$('puFindBtn').onclick=puFind;
+$('puFind').addEventListener('keydown',e=>{if(e.key==='Enter')puFind()});
+function puUpdate(){
+  if(!JE_PICK||!JE_PICK.isNew)return;
+  const p=JE_PICK,recv=n($('puRecv').value),left=p.total-p.paidBefore-recv;
+  $('jeCopied').hidden=false;
+  $('jeCopied').innerHTML=`<b>Balance receipt</b> · Total ${fmt(p.total)} · Paid earlier ${fmt(p.paidBefore)} · Receiving now ${fmt(recv)} · Remaining after this ${fmt(left)}`;
+  jeStatus();
+}
+['puRecv','puCash','puCard','puEp','puAc'].forEach(i=>$(i).addEventListener('input',puUpdate));
+const _jeCheck2=jeCheck;
+jeCheck=function(){
+  if(JE_PICK){
+    const p=JE_PICK,remaining=p.total-p.paidBefore;
+    let reason='';
+    if(!p.isNew)reason='This job is already recorded for this date. Recall the job to receive a balance.';
+    else{
+      const recv=n($('puRecv').value),pay=n($('puCash').value)+n($('puCard').value)+n($('puEp').value)+n($('puAc').value);
+      if(recv<=0)reason='Enter the balance received now.';
+      else if(recv>remaining)reason='The balance received is more than the amount remaining.';
+      else if(Math.abs(pay-recv)>0.005)reason='Cash + Card + E/P + A/C must equal the balance received.';
+    }
+    return{none:false,reason,sum:p.total*100,jobTotal:p.total,diff:0,used:1};
+  }
+  return _jeCheck2();
+};
+async function savePickupBalance(){
+  const p=JE_PICK,m=$('jeMsg');m.className='er';m.textContent='';
+  const recv=n($('puRecv').value),cash=n($('puCash').value),card=n($('puCard').value),ep=n($('puEp').value),ac=n($('puAc').value);
+  const first=p.first;
+  const row={branch_id:+$('jeBranch').value,entry_date:$('jeDate').value,department:first.department,job_no:first.job_no,
+    salesman_id:first.salesman_id,customer_name:first.customer_name||null,customer_phone:first.customer_phone||null,
+    total_amount:p.total,adv_amount:0,bal_amount:recv,cash,card,
+    card_machine:card>0?($('puMach').value.trim()||'CARD'):null,ep,ac};
+  $('jeSave').disabled=true;
+  const{error}=await db.from('sales').insert(row);
+  $('jeSave').disabled=false;
+  if(error)return m.textContent=error.message;
+  m.className='ok';m.textContent=`Balance ${fmt(recv)} saved against job ${first.job_no}.`;
+  JE_PICK=null;$('puBox').hidden=true;$('puFind').value='';
+  jeLines=[jeBlank()];jeRenderGrid();jeStatus();
+  await loadJeJobs();loadJeList();
+}
+const _jeSaveH=$('jeSave').onclick;
+$('jeSave').onclick=async()=>{
+  if(JE_PICK&&JE_PICK.isNew)return savePickupBalance();
+  if(JE_PICK)return;
+  return _jeSaveH();
+};
+
+// ---- Balance day in Job Entry: one Save, with the saved job data (nothing to type) ----
+$('puFindBox').hidden=true;$('puBox').hidden=true;
+const _jeCheck3=jeCheck;
+jeCheck=function(){
+  if(JE_PICK&&!JE_PICK.isNew)return{none:false,reason:'',sum:JE_PICK.total*100,jobTotal:JE_PICK.total,diff:0,used:1};
+  return _jeCheck3();
+};
+async function savePickupJob(){
+  const p=JE_PICK,m=$('jeMsg');m.className='er';m.textContent='';
+  if(!p.saleId)return m.textContent='The balance is not recorded in Sales for this job yet.';
+  const base={sale_id:p.saleId,branch_id:+$('jeBranch').value,entry_date:$('jeDate').value};
+  // copied without lens_power_id, so the lens stock taken at the first entry is not taken again
+  const rows=p.rows.map(r=>({...base,
+    item_code:r.item_code,item_type:r.item_type,item_qty:r.item_qty,item_price:r.item_price,item_disc:r.item_disc,item_amount:r.item_amount,
+    lens_code:r.lens_code,lens_type:r.lens_type,lens_qty:r.lens_qty,lens_price:r.lens_price,lens_disc:r.lens_disc,lens_amount:r.lens_amount}));
+  if(!rows.length)return m.textContent='The first entry of this job has no items.';
+  $('jeSave').disabled=true;
+  const{error}=await db.from('commission_records').insert(rows);
+  $('jeSave').disabled=false;
+  if(error)return m.textContent=error.message;
+  m.className='ok';m.textContent='Saved ✔';
+  JE_PICK=null;jeLines=[jeBlank()];
+  await loadJeJobs();loadJeList();
+}
+$('jeSave').onclick=async()=>{
+  if(JE_PICK&&!JE_PICK.isNew)return savePickupJob();
+  return _jeSaveH();
+};
 </script></main></body></html>
